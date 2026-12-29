@@ -16,9 +16,7 @@ const REASON = {
 
 // 확인 필요의 원인마다 무엇을 하면 풀리는지. [할 일, 고칠 곳]
 const FIX = {
-  no_service: ["보수정비 없이 쓰는 자산이 맞는지 확인", "자산내역"],
   no_date: ["보수유지현황과 보수유지종료일 채우기", "자산내역"],
-  forever: ["제조사가 평생 보증하는 제품인지 확인", "자산내역"],
   odd_date: ["보수유지 시작일과 종료일 고치기", "자산내역"],
   paid_unlinked: ["같은 장비인지 보고 기준파일에 자산번호 적기", "기준파일"],
   paid_past: ["재계약했는지 확인하고 보수유지현황 고치기", "자산내역"],
@@ -113,11 +111,12 @@ function judge(asset, contracts, context) {
     else if (asset.maintenance_status === "해지") { because("ended", "보수유지가 이미 해지됐습니다."); result = "NONE"; }
     else if (cancelled) result = "NONE";
     else if (hasContracts && asset.maintenance_status === "유상") { because(...paidReason(asset, context)); result = past.length ? "ADD" : "CHECK"; }
-    else if (end >= "2101" && !(asset.maintenance_start > end)) { because("forever", `무상보증 종료일이 ${end}로 적혀 있습니다.`); result = "CHECK"; }
+    // '없음'과 100년 가까운 보증은 일부러 적은 값으로 보고 대상에서 뺀다(2026-12-29 ITAM관리자 결정).
+    else if (end >= "2101" && !(asset.maintenance_start > end)) { because("forever", `무상보증 종료일이 ${end}로 적혀 있어 평생 보증으로 봅니다.`); result = "NONE"; }
     else if (odd) { because("odd_date", `보수유지 기간(${asset.maintenance_start || "?"} ~ ${end})이 이상해 판단할 수 없습니다.`); result = "CHECK"; }
     else if (!end) {
       if (contracts.length) result = "ADD";
-      else if (asset.maintenance_status === "없음") { because("no_service", "보수유지현황이 '없음'이고 계약에도 없습니다."); result = "CHECK"; }
+      else if (asset.maintenance_status === "없음") { because("no_service", "보수유지현황이 '없음'이라 보수정비 없이 쓰는 자산으로 봅니다. 계약에도 없습니다."); result = "NONE"; }
       else { because("no_date", `보수유지종료일이 없습니다. (보수유지현황: ${asset.maintenance_status || "빈 값"})`); result = "CHECK"; }
     } else if (end > addDays(now, SOON_DAYS)) { because("warranty_live", `무상보증이 ${end}까지 남았습니다.`); result = "NONE"; }
     else {
