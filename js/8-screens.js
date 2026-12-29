@@ -209,18 +209,21 @@ function hasContractFilter(code, want) {
 function assetRows(view) {
   const words = compact(view.q || "");
   return sortAssets(view, DB.assets.filter((a) => ASSET_FILTERS.every((k) => !view[k] || a[k] === view[k])
+    && (!view.from || a.acquired_on >= view.from) && (!view.to || (a.acquired_on && a.acquired_on <= view.to))
     && hasContractFilter(a.code, view.contract) && (view.check !== "issues" || a.issues) && (view.check !== "missing" || a.missing)
     && (!words || compact([a.code, a.name, a.manufacturer, a.model_name, a.serial_number, a.contract_name].join("|")).includes(words))));
 }
 
 function assetsScreen(view) {
   view.asset_status ??= "사용";
+  if (view.from && view.to && view.from > view.to) [view.from, view.to] = [view.to, view.from];
   const rows = assetRows(view), nav = pager(view, rows.length, 50);
   return h`<h1>자산 현황</h1><p class="lead">전체 ${comma(DB.assets.length)}건 중 ${comma(rows.length)}건</p>${needFiles()}
   <form class="filters" data-form="filter">${ASSET_FILTERS.map((k) => h`<label>${LABEL[k]}<select name="${k}" data-change="filter">${options([["", "전체"], ...[...new Set(DB.assets.map((a) => a[k]))].filter(Boolean).sort().map((v) => [v, v])], view[k] || "")}</select></label>`)}
   <label>통합보수정비 계약<select name="contract" data-change="filter">${options([["", "전체"], ...CONTRACT_FILTER, ...contractNames().map((c) => [c, c])], view.contract || "")}</select></label>
   <label>확인<select name="check" data-change="filter">${options([["", "전체"], ["issues", "확인 필요"], ["missing", "최근 엑셀에 없음"]], view.check || "")}</select></label>
-  <label class="wide">검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델, 시리얼번호, 계약명"></label>
+  <label>취득일 시작<input type="date" name="from" value="${view.from || ""}" max="9999-12-31"></label><label>취득일 끝<input type="date" name="to" value="${view.to || ""}" max="9999-12-31"></label>
+  <label>검색<input type="search" name="q" value="${view.q || ""}" placeholder="모델, 코드, 계약명"></label>
   <div class="actions"><button class="button primary">찾기</button><button class="button" type="button" data-do="export-assets">엑셀로 저장</button></div></form>
   ${rows.length ? assetTable(view, [["상태", "asset_status"], ["통합보수정비 계약", "contract"]], pageOf(view, rows, 50).map((a) => h`<tr>${assetCells(a)}<td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${contractCell(a.code)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
@@ -314,6 +317,7 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["취득일 기간 조회", "자산 현황에서 취득일 시작과 끝을 정해 찾습니다. 한쪽만 정해도 됩니다."],
   ["목록 정렬", "자산 목록의 컬럼 제목을 누르면 오름차순, 내림차순, 원래 순서로 바뀝니다."],
   ["자산 목록을 간결하게", "자산명 칸에는 모델명과 제조사만 보입니다. 원래 자산명과 자산코드는 눌러서 여는 상세 화면에 있습니다."],
   ["역할별 메뉴와 자산 목록", "현업자산관리자에게는 필요한 메뉴만 보입니다. 자산 목록은 취득일, 자산명, 대·중·소분류, 단위업무, 사용부서부터 보여 줍니다."],
