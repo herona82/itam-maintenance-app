@@ -30,6 +30,9 @@ function pager(view, total, size) {
 const pageOf = (view, rows, size) => rows.slice((view.page - 1) * size, view.page * size);
 
 // ── 시작 ──
+// 아이패드의 Safari는 자신을 Mac이라고 알리므로 터치 여부로 구분한다.
+const isIpad = () => /iPad|iPhone/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 function startScreen(hasKeys) {
   const connect = h`<form class="stack" data-form="join">
     <label>GitHub 저장소<input name="repo" required placeholder="계정/저장소" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
@@ -40,9 +43,11 @@ function startScreen(hasKeys) {
   if (hasKeys) {
     return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">비밀번호에 따라 역할이 정해집니다.</p>
       <form class="stack" data-form="unlock"><label>비밀번호<input name="password" type="password" required autofocus autocomplete="current-password"></label><button class="button primary">열기</button></form>
-      ${demo}
+      ${!isIpad() && demo}
       <details><summary>비밀번호를 잊었거나 다른 자료에 연결할 때</summary><div><p>이 기기에 저장된 자료를 지우고 처음 화면으로 돌아갑니다. GitHub의 자료는 지워지지 않습니다.</p><button class="button" data-do="forget">이 기기의 자료 지우기</button></div></details></div>`;
   }
+  // 아이패드는 PC에서 만든 자료에 연결해 쓰기만 한다.
+  if (isIpad()) return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">이미 있는 자료에 연결합니다. 이 기기에서 한 번만 하면 됩니다.</p>${connect}</div>`;
   return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">이 기기에서 처음 엽니다. 하나를 고르세요.</p>
     ${demo}
     <details><summary>이미 있는 자료에 연결</summary><div><p>다른 기기에서 GitHub에 올린 자료를 가져옵니다.</p>${connect}</div></details>
