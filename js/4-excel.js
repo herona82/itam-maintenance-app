@@ -43,15 +43,19 @@ function toNumber(raw) {
   return Number.isFinite(value) ? [value, null] : ["", `숫자로 읽을 수 없는 값 '${text.slice(0, 30)}'`];
 }
 
-function openSheet(buffer) {
+function openBook(buffer) {
   let book;
   try {
     book = XLSX.read(buffer, { dense: true, cellFormula: false, cellHTML: false, cellText: false });
   } catch {
     throw new ExcelError("엑셀 파일을 열 수 없습니다. 암호가 걸려 있거나 손상된 파일인지 확인하세요.");
   }
-  const rows = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, raw: true, defval: null, blankrows: true });
-  return { rows, sheet: book.SheetNames[0], sheets: book.SheetNames.length, date1904: Boolean(book.Workbook?.WBProps?.date1904) };
+  return { book, date1904: Boolean(book.Workbook?.WBProps?.date1904), get sheets() { return book.SheetNames.map((name) => ({ name, rows: sheetRows(book, name) })); } };
+}
+const sheetRows = (book, name) => XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: null, blankrows: true });
+function openSheet(buffer) {
+  const { book, date1904 } = openBook(buffer), sheet = book.SheetNames[0];
+  return { rows: sheetRows(book, sheet), sheet, sheets: book.SheetNames.length, date1904 };
 }
 
 // ── IT자산내역: 정해진 54개 항목 ──
@@ -116,7 +120,7 @@ function applyAssets(parsed, compared) {
   DB.amounts = [...parsed.amounts, ...DB.amounts.filter((a) => kept.has(a.code))];
 }
 
-// ── 운영현황, 계약목록: 양식이 달라도 제목을 연결해 읽는다 ──
+// ── 운영현황: 양식이 달라도 제목을 연결해 읽는다 ──
 function guessColumns(kind, header) {
   const names = header.map((h) => cleanHeader(h).toLowerCase()), used = new Set(), mapping = {};
   for (const exact of [true, false]) {

@@ -6,6 +6,7 @@ const SCREENS = {
   home: homeScreen, reconcile: reconcileScreen, result: (_, id) => resultScreen(id), assets: assetsScreen, asset: (_, code) => assetScreen(code),
   eos: eosScreen, "eos-edit": (_, key) => eosEditScreen(key), life: lifeScreen, import: importScreen, ai: aiScreen, history: historyScreen, settings: settingsScreen, guide: guideScreen,
   removal: removalScreen, addition: additionScreen, requests: requestsScreen, register: (_, id) => registerScreen(id),
+  contracts: contractsScreen, external: externalScreen, checks: checksScreen,
 };
 const MENU_OF = { result: "reconcile", asset: "assets", "eos-edit": "eos", ai: "", get register() { return isItam() ? "requests" : "addition"; } };
 
@@ -100,7 +101,8 @@ const ACTIONS = {
   },
   "export-assets": () => {
     const fields = [...ASSET_FIELDS, ...(isItam() ? MONEY_FIELDS : [])], money = new Map(DB.amounts.map((a) => [a.code, a]));
-    saveExcel("자산현황", fields.map((f) => f[1]), assetRows(View.assets).map((a) => fields.map(([k]) => a[k] ?? money.get(a.code)?.[k] ?? "")));
+    const contract = (code) => { const live = (analysis().contracts.byAsset.get(code) || []).filter((l) => l.state !== "closed"), state = contractState(code); return [state ? LINK_STATE[state][0] : "계약 없음", [...new Set(live.map((l) => l.item.contract))].join(", ")]; };
+    saveExcel("자산현황", [...fields.map((f) => f[1]), "통합보수정비 계약 여부", "통합보수정비 계약"], assetRows(View.assets).map((a) => [...fields.map(([k]) => a[k] ?? money.get(a.code)?.[k] ?? ""), ...contract(a.code)]));
   },
   "ai-review": () => startAi("review", reviewRequest(pageOf(View.reconcile, filteredResults(View.reconcile), 30)), "reconcile"),
   "ai-model": () => startAi("model", modelRequest(analysis().results), "reconcile"),
@@ -123,6 +125,35 @@ const ACTIONS = {
   },
   "life-add": (_, button) => { DB.useful_life = lifeForm(button.form); DB.useful_life.push({ middle: "", minor: "", years: 6, note: "" }); draw(true); },
   "life-remove": ({ index }, button) => { DB.useful_life = lifeForm(button.form).filter((_, i) => i !== Number(index)); draw(true); },
+  "export-links": ({ name }) => {
+    const costs = isItam() && new Map(DB.contract_costs.map((c) => [costKey(c), c])), month = monthOf(analysis().now);
+    saveExcel(LINK_SCREENS[name].file, ["계약", "관리번호", "상태", "시작일", "종료일", "업무구분", "업무설명", "자산유형", "제조사", "모델명", "시리얼번호", "센터", "수량", "관리부서", "ITAM 자산코드", "ITAM 이외 구분", "확인할 것", "비고", ...(costs ? ["이번 달 금액", "전체 금액"] : [])],
+      filteredLinks(name).map(({ item: i, ...l }) => {
+        const cost = costs && costs.get(costKey(i));
+        return [i.contract, i.number, LINK_STATE[l.state][0], i.start_on, i.end_on, i.service, i.title, i.asset_type, i.manufacturer, i.model_name, i.serial_number, i.center, i.quantity, l.department, [...l.codes, ...l.missing].join("\n"), l.external,
+          [...l.checks.map((c) => LINK_CHECK[c]), l.closed?.text].filter(Boolean).join(", "), i.note, ...(costs ? [cost ? costIn(cost, month) : "", cost ? costTotal(cost) : ""] : [])];
+      }));
+  },
+  async "remove-contract"({ name }) {
+    if (!isItam() || !confirm(`'${name}' 내역을 앱에서 뺄까요? 다시 넣으려면 내역서를 올리면 됩니다.`)) return;
+    for (const t of ["contract_items", "contract_costs"]) DB[t] = DB[t].filter((r) => r.contract !== name);
+    await change(["contract_items", "contract_costs"], `통합보수정비 내역서 뺌: ${name}`, "뺐습니다.");
+    draw(true);
+  },
+  async "apply-basis"() {
+    DB.basis = View.import.contracts.basis.rows;
+    View.import = {};
+    await change(["basis"], `통합보수정비 기준파일 반영: ${comma(DB.basis.length)}건`, "기준파일을 반영했습니다.");
+    go(DB.contract_items.length ? "contracts" : "import");
+  },
+  async "apply-contracts"() {
+    const { files } = View.import.contracts, next = applyContracts(files);
+    DB.contract_items = next.items;
+    DB.contract_costs = next.costs;
+    View.import = {};
+    await change(["contract_items", "contract_costs"], `통합보수정비 내역서 반영: ${files.map((f) => `${f.contract} ${comma(f.items.length)}건`).join(", ")}`, "내역서를 반영했습니다.");
+    go("contracts");
+  },
   "cancel-import": () => { View.import = {}; draw(); },
   async "apply-assets"() {
     const { parsed, compared } = View.import.assets;
@@ -239,11 +270,18 @@ async function readFile(input) {
   const file = input.files[0], kind = input.dataset.file;
   if (!file) return;
   toast("엑셀을 읽는 중입니다…");
-  const buffer = await file.arrayBuffer();
+  const files = [...input.files], buffer = await file.arrayBuffer();
   await new Promise((r) => setTimeout(r, 50)); // 안내가 먼저 보이게 한다.
   if (kind === "assets") {
     const parsed = readAssets(buffer);
     View.import = { assets: { name: file.name, parsed, compared: compareAssets(parsed) } };
+  } else if (kind === "basis") {
+    View.import = { contracts: { basis: { ...readBasis(buffer), fileName: file.name } } };
+  } else if (kind === "contracts") {
+    const read = [];
+    for (const f of files) read.push(readContract(await f.arrayBuffer(), f.name));
+    if (new Set(read.map((r) => r.contract)).size < read.length) throw new ExcelError("같은 계약의 파일을 두 개 골랐습니다. 하나만 고르세요.");
+    View.import = { contracts: { files: read } };
   } else {
     const book = openSheet(buffer), headerRow = findHeaderRow(kind, book.rows);
     if (!book.rows.length) throw new ExcelError("빈 파일입니다.");

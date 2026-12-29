@@ -63,7 +63,7 @@ const MONEY_FIELDS = [
 ];
 const LABEL = Object.fromEntries([...ASSET_FIELDS, ...MONEY_FIELDS].map(([key, label]) => [key, label]));
 
-// 운영현황과 계약목록에서 쓰는 항목: [이름, 화면 이름, 종류, 엑셀 제목으로 볼 만한 말]
+// 운영현황에서 쓰는 항목: [이름, 화면 이름, 종류, 엑셀 제목으로 볼 만한 말]
 const SOURCE_FIELDS = {
   operations: [
     ["code", "자산코드", "t", ["자산코드", "자산번호", "관리번호"]],
@@ -75,27 +75,17 @@ const SOURCE_FIELDS = {
     ["department", "관리부서", "t", ["관리부서", "운영부서", "담당부서", "부서"]],
     ["status", "운영상태", "t", ["운영상태", "상태", "사용여부", "가동여부", "운영여부"]],
   ],
-  contracts: [
-    ["code", "자산코드", "t", ["자산코드", "자산번호", "관리번호"]],
-    ["serial_number", "시리얼번호", "t", ["시리얼번호", "시리얼", "s/n", "sn", "serial", "제조번호"]],
-    ["manufacturer", "제조사", "t", ["제조사", "제조업체", "벤더"]],
-    ["model_name", "모델명", "t", ["모델명", "모델", "장비모델", "규격"]],
-    ["name", "장비명", "t", ["장비명", "자산명", "품명", "품목명", "품목"]],
-    ["location", "위치", "t", ["위치", "설치위치", "설치장소"]],
-    ["department", "관리부서", "t", ["관리부서", "운영부서", "담당부서", "부서"]],
-    ["contract_name", "계약명", "t", ["계약명", "계약건명", "사업명"]],
-    ["start_on", "계약시작일", "d", ["계약시작일", "시작일", "유지보수시작일"]],
-    ["end_on", "계약종료일", "d", ["계약종료일", "종료일", "만료일", "유지보수종료일"]],
-  ],
 };
-const SOURCE_TITLE = { operations: "IT자산운영현황", contracts: "통합보수정비계약목록" };
+const SOURCE_TITLE = { operations: "IT자산운영현황", contracts: "통합보수정비 내역서" };
 
 // 표 하나가 암호화 파일 하나다. key: common(두 역할), money(ITAM관리자)
 const TABLES = {
   assets: { title: "IT자산내역", key: "common", columns: [...ASSET_FIELDS.map((f) => f[0]), "issues", "missing"] },
   amounts: { title: "금액", key: "money", columns: ["code", ...MONEY_FIELDS.map((f) => f[0])] },
   operations: { title: SOURCE_TITLE.operations, key: "common", columns: ["line", ...SOURCE_FIELDS.operations.map((f) => f[0])] },
-  contracts: { title: SOURCE_TITLE.contracts, key: "common", columns: ["line", ...SOURCE_FIELDS.contracts.map((f) => f[0])] },
+  basis: { title: "통합보수정비 기준파일", key: "common", columns: ["number", "status", "asset_no", "department"] },
+  contract_items: { title: SOURCE_TITLE.contracts, key: "common", columns: ["contract", "line", "number", "start_on", "end_on", "service", "title", "asset_type", "manufacturer", "model_name", "serial_number", "center", "quantity", "note", "below", "billed_until"] },
+  contract_costs: { title: "통합보수정비 금액", key: "money", columns: ["contract", "line", "first_month", "months", "acquisition_amount"] },
   useful_life: { title: "내용연수", key: "common", columns: ["middle", "minor", "years", "note"] },
   lifecycle: { title: "EOS/EOSL", key: "common", columns: ["product", "manufacturer", "model_name", "eos_on", "eosl_on", "source_url", "evidence", "method", "confirmed_on"] },
   aliases: { title: "모델명 연결", key: "common", columns: ["from", "to", "from_name", "to_name", "confirmed_on"] },

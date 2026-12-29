@@ -3,14 +3,13 @@
 
 // ── 대상 고르기 ──
 const isPart = (asset) => asset.category_middle === "부품";
-const isPaid = (r) => r.asset.maintenance_status === "유상" || r.contracts.some((c) => !c.end_on || c.end_on >= analysis().now);
 
-// 유상 보수정비 중이고, EOS가 지났거나 내용연수가 지났거나 90일 안에 끝나는 자산.
+// 통합보수정비 계약에 들어 있고, EOS가 지났거나 내용연수가 지났거나 90일 안에 끝나는 자산.
 // EOS/EOSL 정보가 없는 자산은 내용연수가 지났어도 뺀다. unknown이 true면 그렇게 빠진 자산을 돌려준다.
 function removalTargets(unknown = false) {
   const { results, now } = analysis(), limit = addDays(now, SOON_DAYS), lifecycle = new Map(DB.lifecycle.map((l) => [l.product, l])), targets = [];
   for (const r of results) {
-    if (!r.asset || isPart(r.asset) || stateOf(r.asset.asset_status) === "retired" || !isPaid(r)) continue;
+    if (!r.asset || isPart(r.asset) || stateOf(r.asset.asset_status) === "retired" || !inContract(r.asset.code)) continue;
     const a = r.asset, eol = lifecycle.get(productKey(a.manufacturer, a.model_name)), life = usefulLifeOf(a), reasons = [];
     const eos = eol?.eos_on || (a.eos_on && !isOddDate(a.eos_on) ? a.eos_on : "");
     if (unknown !== !(eos || eol?.eosl_on)) continue;
@@ -23,10 +22,10 @@ function removalTargets(unknown = false) {
   return targets.sort((a, b) => a.on.localeCompare(b.on));
 }
 
-// 사용 중이고 아직 유상이 아니며, 무상 보수정비가 오늘부터 90일 안에 끝나는 자산.
+// 사용 중이고 계약에 없으며, 무상 보수정비가 오늘부터 90일 안에 끝나는 자산.
 function additionTargets() {
   const { results, now } = analysis(), limit = addDays(now, SOON_DAYS);
-  return results.filter((r) => r.asset && !isPart(r.asset) && stateOf(r.asset.asset_status) === "running" && !isPaid(r) && r.asset.maintenance_status !== "해지"
+  return results.filter((r) => r.asset && !isPart(r.asset) && stateOf(r.asset.asset_status) === "running" && !inContract(r.asset.code) && r.asset.maintenance_status === "무상"
     && r.asset.maintenance_end >= now && r.asset.maintenance_end <= limit)
     .map((r) => ({ asset: r.asset, on: r.asset.maintenance_end, reasons: [{ code: "warranty", text: `무상 보수정비 ${r.asset.maintenance_end} 종료` }] }))
     .sort((a, b) => a.on.localeCompare(b.on));
@@ -81,7 +80,7 @@ function assetFromRequest(q) {
 function targetScreen(name, view, title, lead, extra) {
   const all = name === "removal" ? removalTargets() : additionTargets(), rows = filteredTargets(name), nav = pager(view, rows.length, 30);
   const depts = [...new Set(all.map((t) => t.asset.managing_department))].filter(Boolean).sort();
-  return h`<h1>${title}</h1><p class="lead">${lead}</p>${extra}
+  return h`<h1>${title}</h1><p class="lead">${lead}</p>${needFiles()}${extra}
   <form class="filters" data-form="filter"><label>검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델"></label>
   ${name === "removal" && h`<label>사유<select name="reason" data-change="filter">${options([["", "전체"], ...Object.entries(REMOVAL_REASON).map(([k, label]) => [k, `${label} (${comma(all.filter((t) => t.reasons.some((x) => x.code === k)).length)})`])], view.reason || "")}</select></label>`}
   <label>관리부서<select name="dept" data-change="filter">${options([["", "전체"], ...depts.map((d) => [d, d])], view.dept || "")}</select></label>
@@ -92,7 +91,7 @@ function targetScreen(name, view, title, lead, extra) {
 
 function removalScreen(view) {
   const skipped = removalTargets(true).length;
-  return targetScreen("removal", view, "해지 대상", "유상 보수정비 자산 중 EOS가 지났거나, 내용연수가 지났거나 3개월(90일) 안에 끝나는 자산입니다. EOS 정보가 없는 자산은 뺍니다.",
+  return targetScreen("removal", view, "해지 대상", "통합보수정비 계약 자산 중 EOS가 지났거나, 내용연수가 지났거나 3개월(90일) 안에 끝나는 자산입니다. EOS 정보가 없는 자산은 뺍니다.",
     skipped > 0 && h`<p class="message warning">내용연수는 해당하지만 EOS 정보가 없어 뺀 자산이 ${comma(skipped)}건 있습니다. ITAM관리자가 EOS/EOSL을 등록하면 목록에 나옵니다.</p>`);
 }
 
@@ -102,7 +101,7 @@ const requestTable = (rows, action) => table(["신규 자산", "모델", "관리
 }));
 const newestFirst = (rows) => [...rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
-const additionScreen = (view) => targetScreen("addition", view, "추가 대상", "무상 보수정비가 3개월(90일) 안에 끝나는 자산입니다. 새로 들어온 자산은 직접 등록해 추가합니다.", h`
+const additionScreen = (view) => targetScreen("addition", view, "추가 대상", "무상 보수정비가 3개월(90일) 안에 끝나고 계약에 없는 자산입니다. 새로 들어온 자산은 직접 등록해 추가합니다.", h`
   <h2>신규 자산 등록</h2><p>등록한 자산은 ITAM관리자가 승인하면 자산 현황에 들어갑니다.</p>${!isItam() && h`<p><a class="button primary" href="#/register">신규 자산 등록하기</a></p>`}
   ${DB.requests.length > 0 && requestTable(newestFirst(DB.requests), !isItam())}<h2>무상 보수정비 종료 예정</h2>`);
 

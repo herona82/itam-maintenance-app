@@ -16,7 +16,7 @@ const table = (heads, rows) => h`<div class="table-wrap"><table><thead><tr>${hea
 const empty = (text) => h`<p class="notice">${text}</p>`;
 
 const MENU = [
-  ["업무", [["home", "홈"], ["removal", "해지 대상", "biz"], ["addition", "추가 대상", "biz"], ["requests", "신규 자산 승인", "itam"], ["reconcile", "대사·추천"], ["assets", "자산 현황"]]],
+  ["업무", [["home", "홈"], ["removal", "해지 대상", "biz"], ["addition", "추가 대상", "biz"], ["requests", "신규 자산 승인", "itam"], ["reconcile", "대사·추천"], ["assets", "자산 현황"], ["contracts", "통합보수정비 계약"], ["external", "ITAM 이외 자산현황"], ["checks", "계약 확인 필요"]]],
   ["기준 자료", [["eos", "EOS/EOSL"], ["life", "내용연수"], ["import", "엑셀 불러오기", "itam"]]],
   ["관리", [["history", "작업 이력"], ["settings", "설정"], ["guide", "사용 안내"]]],
 ];
@@ -70,7 +70,7 @@ function homeScreen() {
   const { counts } = analysis();
   const done = eosProducts(), known = new Set(DB.lifecycle.map((l) => l.product)), covered = done.filter((p) => known.has(p.key)).length;
   const work = [
-    ["3종 자료 대사와 추천", "규칙 + LLM", "자산내역, 운영현황, 계약목록을 비교해 편입·해지·변경을 근거와 함께 추천", "추천을 확인하고 결정", "reconcile"],
+    ["3종 자료 대사와 추천", "규칙 + LLM", "자산내역, 운영현황, 계약 내역서를 비교해 편입·해지·변경을 근거와 함께 추천", "추천을 확인하고 결정", "reconcile"],
     ["EOS/EOSL 조사", "AI Agent", "제조사 자료를 스스로 검색해 날짜, 근거 문장, 출처를 제안", "출처를 열어 확인하고 반영", "eos"],
     ["모델명 짝 찾기", "LLM", "자료마다 다르게 적힌 같은 모델을 찾아 제안", "맞는 짝만 승인", "reconcile"],
     ["추천 검토 의견", "LLM", "추천의 근거를 다시 읽고 우선순위와 의견을 작성", "의견을 참고해 결정", "reconcile"],
@@ -81,13 +81,11 @@ function homeScreen() {
   <h2>AI가 돕는 업무</h2><p class="quiet">AI가 찾고 정리해 제안하면, 사람이 확인하고 결정합니다.</p>
   ${table(["기능", "AI가 하는 일", "사람이 하는 일"], work.filter((w) => isItam() || w[4] === "reconcile").map((w) => h`<tr><th scope="row"><a href="#/${w[4]}">${w[0]}</a> ${chip(w[1], "ai")}</th><td>${w[2]}</td><td>${w[3]}</td></tr>`))}
   <h2>자료 현황</h2>
-  <dl class="counts"><div><dt>IT자산내역</dt><dd>${comma(DB.assets.length)}</dd></div><div><dt>운영현황</dt><dd>${comma(DB.operations.length)}</dd></div><div><dt>계약목록</dt><dd>${comma(DB.contracts.length)}</dd></div><div><dt>EOS/EOSL 확인한 모델</dt><dd>${comma(covered)} / ${comma(done.length)}</dd></div></dl>`;
+  <dl class="counts"><div><dt>IT자산내역</dt><dd>${comma(DB.assets.length)}</dd></div><div><dt>운영현황</dt><dd>${comma(DB.operations.length)}</dd></div><div><dt>계약 내역서</dt><dd>${comma(contractNames().length)}개 · ${comma(DB.contract_items.length)}건</dd></div><div><dt>EOS/EOSL 확인한 모델</dt><dd>${comma(covered)} / ${comma(done.length)}</dd></div></dl>`;
 }
 
 function missingSources() {
-  const lacking = ["operations", "contracts"].filter((k) => !DB[k].length);
-  if (!lacking.length) return "";
-  return h`<p class="message warning">${lacking.map((k) => SOURCE_TITLE[k]).join("과 ")}이 없어 ${lacking.includes("contracts") ? "자산내역의 '유상' 표시를 계약으로 보고 " : ""}비교했습니다. 불러오면 더 정확해집니다.</p>`;
+  return h`${needFiles()}${!DB.operations.length && h`<p class="message warning">IT자산운영현황이 없어 자산내역과 계약만 비교했습니다. 불러오면 더 정확해집니다.</p>`}`;
 }
 
 // ── 대사·추천 ──
@@ -141,16 +139,16 @@ function reconcileScreen(view) {
 function resultScreen(id) {
   const r = analysis().byId.get(id);
   if (!r) return h`<h1>결과를 찾을 수 없습니다</h1><p>자료가 바뀌어 다시 계산됐습니다.</p><a class="button" href="#/reconcile">목록으로</a>`;
-  const s = subject(r), d = decisionOf(r) || {}, [label, tone] = REC[r.recommendation], op = r.operations[0], con = r.contracts[0];
+  const s = subject(r), d = decisionOf(r) || {}, [label, tone] = REC[r.recommendation], op = r.operations[0], con = r.contracts.find((c) => c.state !== "closed") || r.contracts[0];
   const life = r.asset && usefulLifeOf(r.asset), eol = r.asset && DB.lifecycle.find((l) => l.product === productKey(s.manufacturer, s.model_name));
   const compareRow = (title, a, b, c) => h`<tr><th scope="row">${title}</th><td>${a || "-"}</td><td>${b || "-"}</td><td>${c || "-"}</td></tr>`;
   return h`<p><a href="#/reconcile">← 대사·추천 목록</a></p><h1>${s.name || s.model_name || "이름 없음"} ${chip(label, tone)} ${r.replace && chip("교체 검토", "hot")}</h1><p class="lead">${s.code || "자산코드 없음"} · ${s.manufacturer} ${s.model_name}</p>
   <h2>추천 근거</h2><ul>${r.reasons.map((x) => h`<li>${x.text}</li>`)}</ul>
   ${d.opinion && h`<h2>AI 검토 의견 ${chip("LLM", "ai")}</h2><blockquote>${d.opinion}</blockquote>`}
   <h2>세 자료 비교</h2>${table(["항목", SOURCE_TITLE.operations, "IT자산내역", SOURCE_TITLE.contracts], [
-    compareRow("상태", op && (op.status || "운영 중"), r.asset && s.asset_status, con && `${con.start_on || "?"} ~ ${con.end_on || "?"}`),
+    compareRow("상태", op && (op.status || "운영 중"), r.asset && s.asset_status, con && `${con.contract} · ${LINK_STATE[con.state][0]} (${con.start_on || "?"} ~ ${con.end_on || "?"})`),
     compareRow("시리얼번호", op?.serial_number, s.serial_number, con?.serial_number), compareRow("모델명", op?.model_name, r.asset && s.model_name, con?.model_name),
-    compareRow("위치", op?.location, s.location, con?.location), compareRow("찾은 방법", op?.how, "", con?.how)])}
+    compareRow("위치", op?.location, s.location, con?.center), compareRow("찾은 방법", op?.how, "", con?.how)])}
   ${r.diffs.length > 0 && h`<p class="message warning">다른 값: ${[...new Set(r.diffs.map((x) => x.label))].join(", ")}</p>`}
   ${r.asset && h`<h2>수명 단계</h2><dl class="values"><div><dt>보수유지</dt><dd>${s.maintenance_status || "-"} · 종료 ${s.maintenance_end || "-"}</dd></div><div><dt>EOS / EOSL</dt><dd>${eol?.eos_on || "-"} / ${eol?.eosl_on || "-"}</dd></div><div><dt>내용연수</dt><dd>${life ? `${life.years}년 · ${life.end}까지` : "기준 없음"}</dd></div><div><dt>취득일</dt><dd>${s.acquired_on || "-"}</dd></div></dl><p><a href="#/asset/${encodeURIComponent(s.code)}">자산 전체 정보 보기</a></p>`}
   ${!r.asset && candidatesPart(r)}
@@ -165,23 +163,32 @@ function candidatesPart(r) {
 }
 
 // ── 자산 현황 ──
-const ASSET_FILTERS = ["asset_status", "category_major", "category_middle", "managing_department", "manufacturer", "maintenance_status"];
+const ASSET_FILTERS = ["asset_status", "category_major", "category_middle", "managing_department", "manufacturer"];
+const CONTRACT_FILTER = [["live", "계약 있음(시작 예정 포함)"], ["planned", "시작 예정"], ["closed", "해지·종료"], ["none", "계약 없음"]];
+function hasContractFilter(code, want) {
+  if (!want) return true;
+  const state = contractState(code);
+  if (want === "live") return inContract(code);
+  if (want === "none") return !state;
+  return CONTRACT_FILTER.some(([k]) => k === want) ? state === want : analysis().contracts.byAsset.get(code)?.some((l) => l.state !== "closed" && l.item.contract === want);
+}
 function assetRows(view) {
   const words = compact(view.q || "");
   return DB.assets.filter((a) => ASSET_FILTERS.every((k) => !view[k] || a[k] === view[k])
-    && (view.check !== "issues" || a.issues) && (view.check !== "missing" || a.missing)
+    && hasContractFilter(a.code, view.contract) && (view.check !== "issues" || a.issues) && (view.check !== "missing" || a.missing)
     && (!words || compact([a.code, a.name, a.manufacturer, a.model_name, a.serial_number, a.contract_name].join("|")).includes(words)));
 }
 
 function assetsScreen(view) {
   view.asset_status ??= "사용";
   const rows = assetRows(view), nav = pager(view, rows.length, 50);
-  return h`<h1>자산 현황</h1><p class="lead">전체 ${comma(DB.assets.length)}건 중 ${comma(rows.length)}건</p>
+  return h`<h1>자산 현황</h1><p class="lead">전체 ${comma(DB.assets.length)}건 중 ${comma(rows.length)}건</p>${needFiles()}
   <form class="filters" data-form="filter"><label class="wide">검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델, 시리얼번호, 계약명"></label>
   ${ASSET_FILTERS.map((k) => h`<label>${LABEL[k]}<select name="${k}" data-change="filter">${options([["", "전체"], ...[...new Set(DB.assets.map((a) => a[k]))].filter(Boolean).sort().map((v) => [v, v])], view[k] || "")}</select></label>`)}
+  <label>통합보수정비 계약<select name="contract" data-change="filter">${options([["", "전체"], ...CONTRACT_FILTER, ...contractNames().map((c) => [c, c])], view.contract || "")}</select></label>
   <label>확인<select name="check" data-change="filter">${options([["", "전체"], ["issues", "확인 필요"], ["missing", "최근 엑셀에 없음"]], view.check || "")}</select></label>
   <div class="actions"><button class="button primary">찾기</button><button class="button" type="button" data-do="export-assets">엑셀로 저장</button></div></form>
-  ${rows.length ? table(["자산", "모델", "분류", "관리부서", "상태", "보수유지"], pageOf(view, rows, 50).map((a) => h`<tr><td><a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code}</a><br><span class="quiet">${a.code}</span></td><td>${a.model_name || "-"}<br><span class="quiet">${a.manufacturer}</span></td><td>${a.category_middle}<br><span class="quiet">${a.category_minor}</span></td><td>${a.managing_department}</td><td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${a.maintenance_status || "-"}<br><span class="quiet">${a.maintenance_end}</span></td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
+  ${rows.length ? table(["자산", "모델", "분류", "관리부서", "상태", "통합보수정비 계약"], pageOf(view, rows, 50).map((a) => h`<tr><td><a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code}</a><br><span class="quiet">${a.code}</span></td><td>${a.model_name || "-"}<br><span class="quiet">${a.manufacturer}</span></td><td>${a.category_middle}<br><span class="quiet">${a.category_minor}</span></td><td>${a.managing_department}</td><td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${contractCell(a.code)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
 
 function assetScreen(code) {
@@ -192,6 +199,7 @@ function assetScreen(code) {
   const list = (fields, row, format = (v) => v) => h`<dl class="values">${fields.map(([k, label]) => h`<div><dt>${label}</dt><dd>${row[k] === "" || row[k] == null ? "-" : format(row[k])}</dd></div>`)}</dl>`;
   return h`<p><a href="#/assets">← 자산 현황</a></p><h1>${a.name || a.code}</h1><p class="lead">${a.code} · ${a.manufacturer} ${a.model_name}</p>
   ${a.missing && h`<p class="message warning">최근에 불러온 엑셀에는 없는 자산입니다.</p>`}${a.issues && h`<div class="message warning"><strong>확인 필요</strong><ul>${a.issues.split("\n").map((i) => h`<li>${i}</li>`)}</ul></div>`}
+  ${assetContracts(code)}
   ${result && h`<h2>대사 결과</h2><p>${chip(...REC[result.recommendation])} ${result.reasons.map((x) => x.text).join(" ")} <button class="link" data-do="open-result" data-id="${code}">자세히</button></p>`}
   ${[...groups].map(([title, fields]) => h`<h2>${title}</h2>${list(fields, a)}`)}${money && h`<h2>금액</h2>${list(MONEY_FIELDS, money, (v) => comma(v))}`}`;
 }
@@ -240,11 +248,13 @@ function importScreen(view) {
   if (!isItam()) return empty("ITAM관리자만 쓸 수 있습니다.");
   if (view.assets) return assetPreview(view.assets);
   if (view.source) return sourcePreview(view.source);
-  const box = (kind, title, text, count) => h`<h2>${title}</h2><div class="upload"><label><strong>${comma(count)}건</strong><br><span class="quiet">${text}</span><br><input type="file" accept=".xls,.xlsx" data-file="${kind}"></label></div>`;
+  if (view.contracts) return contractPreview(view.contracts);
+  const box = (kind, title, text, count, multiple) => h`<h2>${title}</h2><div class="upload"><label><strong>${comma(count)}건</strong><br><span class="quiet">${text}</span><br><input type="file" accept=".xls,.xlsx" data-file="${kind}"${multiple && new Safe(" multiple")}></label></div>`;
   return h`<h1>엑셀 불러오기</h1><p class="lead">달라진 내용을 먼저 보여 주고, 확인한 뒤 반영합니다. 엑셀 원본은 어디에도 올리지 않습니다.</p>
   ${box("assets", "IT자산내역", "전체 자산 엑셀. 54개 항목이 모두 있어야 합니다.", DB.assets.length)}
-  ${box("operations", "IT자산운영현황", "양식이 달라도 됩니다. 첫 번째 시트를 읽고 제목을 연결합니다.", DB.operations.length)}
-  ${box("contracts", "통합보수정비계약목록", "양식이 달라도 됩니다. 연결하지 않은 항목(금액 등)은 저장하지 않습니다.", DB.contracts.length)}`;
+  ${box("basis", "통합보수정비 기준파일", "관리번호와 자산번호를 잇는 파일입니다. 내역서보다 먼저 올리세요.", DB.basis.length)}
+  ${box("contracts", "통합보수정비 내역서", "계약별 파일을 한 번에 여러 개 고를 수 있습니다. 파일 이름은 '2026년_통신장비.xlsx'처럼 계약년도와 계약명이어야 합니다.", DB.contract_items.length, true)}
+  ${box("operations", "IT자산운영현황", "양식이 달라도 됩니다. 첫 번째 시트를 읽고 제목을 연결합니다.", DB.operations.length)}`;
 }
 
 function assetPreview({ name, parsed, compared }) {
@@ -305,6 +315,7 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["통합보수정비 계약", "기준파일과 계약별 내역서로 자산의 계약 여부를 확인하고, ITAM 이외 자산과 확인할 항목을 따로 보여 줍니다."],
   ["비밀번호 변경", "ITAM관리자가 설정에서 두 역할의 비밀번호를 바꿉니다."],
   ["해지 대상, 추가 대상", "현업이 EOS와 내용연수, 무상 종료일로 대상을 보고 엑셀로 저장합니다."],
   ["신규 자산 등록과 승인", "현업이 등록하고 ITAM관리자가 승인하면 자산 현황에 들어갑니다."],
@@ -313,7 +324,7 @@ const UPDATES = [
   ["GitHub 연결 안내", "연결하지 않았으면 모든 화면 위에 알립니다."],
   ["아이패드", "앱 주소로 열고, 홈 화면에 추가해 앱처럼 씁니다."],
   ["AI가 돕는 업무", "EOS/EOSL 조사, 모델명 짝 찾기, 추천 검토 의견을 추가 요금 없이 씁니다."],
-  ["대사·추천", "자산내역, 운영현황, 계약목록을 비교해 편입, 해지, 변경을 추천합니다."],
+  ["대사·추천", "자산내역, 운영현황, 계약 내역서를 비교해 편입, 해지, 변경을 추천합니다."],
 ];
 const guideScreen = () => h`<h1>사용 안내</h1><p class="lead">필요한 항목을 눌러 펼치세요.</p>
   ${fold("PC에서 쓰기", h`<ol><li>저장소 폴더에서 <strong>git pull</strong>을 실행해 새 버전을 받습니다.</li><li>app 폴더의 index.html을 Chrome이나 Edge로 엽니다. 이미 열려 있으면 새로고침합니다.</li><li>포탈 비밀번호를 넣습니다. 위쪽에 <strong>GitHub와 같음</strong>이 보이면 최신 자료입니다.</li></ol><p>PC에서도 ${link(APP_URL, "앱 주소")}로 열 수 있고, 그때는 git pull이 필요 없습니다. 저장 공간이 달라서 처음 한 번은 저장소와 토큰을 넣어 다시 연결합니다.</p>`, true)}
