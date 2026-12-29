@@ -28,11 +28,27 @@ const MENU = {
 const menuKeys = (role) => new Set(MENU[role].flatMap(([, items]) => items.map(([key]) => key)));
 
 // 자산 목록은 모두 이 일곱 칸으로 시작한다. 나머지 칸은 화면마다 뒤에 붙인다.
-const ASSET_HEADS = ["취득일", "자산명", "대분류", "중분류", "소분류", "단위업무", "사용부서"];
-const assetLink = (a) => h`<a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code || "이름 없음"}</a>`;
-const assetCells = (a, title = assetLink(a)) => h`<td class="nowrap">${a.acquired_on || "-"}</td><td>${title}<br><span class="quiet">${a.code || "자산코드 없음"}<br>${[a.manufacturer, a.model_name].filter(Boolean).join(" ")}</span></td>
+const ASSET_HEADS = [["취득일", "acquired_on"], ["자산명", "label"], ["대분류", "category_major"], ["중분류", "category_middle"], ["소분류", "category_minor"], ["단위업무", "business_unit"], ["사용부서", "using_department"]];
+// 자산명은 대부분 '업무_가동_소분류'라 다른 칸과 겹친다. 목록에서는 모델명을 쓰고, 모델명이 없으면 자산명에서 겹치는 말을 뺀다.
+const assetLabel = (a) => a.model_name || String(a.name || "").split("_").map((x) => x.trim())
+  .filter((x) => x && !["가동", "미사용", a.category_major, a.category_middle, a.category_minor, a.business_unit].includes(x)).join(" ") || "모델명 없음";
+const assetLink = (a) => h`<a href="#/asset/${encodeURIComponent(a.code)}">${assetLabel(a)}</a>`;
+const assetCells = (a, title = assetLink(a)) => h`<td class="nowrap">${a.acquired_on || "-"}</td><td>${title}${a.manufacturer && h`<br><span class="quiet">${a.manufacturer}</span>`}</td>
   <td>${a.category_major || "-"}</td><td>${a.category_middle || "-"}</td><td>${a.category_minor || "-"}</td><td>${a.business_unit || "-"}</td><td>${a.using_department || "-"}${a.managing_department && a.managing_department !== a.using_department && h`<br><span class="quiet">관리 ${a.managing_department}</span>`}</td>`;
-const assetTable = (heads, rows) => h`<div class="asset-table">${table([...ASSET_HEADS, ...heads], rows)}</div>`;
+const assetTable = (view, heads, rows) => h`<div class="asset-table table-wrap"><table><thead><tr>${[...ASSET_HEADS, ...heads].map(([label, key]) => {
+  if (!key) return h`<th scope="col">${label}</th>`;
+  const now = view.sort === key && (view.down ? "descending" : "ascending");
+  return h`<th scope="col" aria-sort="${now || "none"}"><button class="sort" data-do="sort" data-key="${key}">${label}<span aria-hidden="true">${now ? (view.down ? "▼" : "▲") : "↕"}</span></button></th>`;
+})}</tr></thead><tbody>${rows}</tbody></table></div>`;
+
+// 고른 칸으로 정렬한다. 빈칸은 어느 방향이든 뒤에 둔다. 화면, 엑셀, AI 검토가 같은 순서를 쓴다.
+const collator = new Intl.Collator("ko", { numeric: true });
+function sortAssets(view, rows, assetOf = (row) => row) {
+  if (!view.sort) return rows;
+  const value = { label: assetLabel, contract: (a) => LINK_STATE[contractState(a.code)]?.[0] || "계약 없음" }[view.sort] || ((a) => a[view.sort]);
+  return rows.map((row) => [String(value(assetOf(row)) ?? ""), row])
+    .sort(([a], [b]) => (!a || !b ? (a ? -1 : b ? 1 : 0) : collator.compare(a, b) * (view.down ? -1 : 1))).map(([, row]) => row);
+}
 
 function pager(view, total, size) {
   const pages = Math.max(1, Math.ceil(total / size));
@@ -104,13 +120,13 @@ function analysis() {
 
 function filteredResults(view) {
   const words = compact(view.q || "");
-  return analysis().results.filter((r) => {
+  return sortAssets(view, analysis().results.filter((r) => {
     if (r.recommendation !== view.rec) return false;
     if (view.reason && !r.reasons.some((x) => x.code === view.reason)) return false;
     const s = r.asset;
     if (view.dept && s.managing_department !== view.dept) return false;
     return !words || compact([s.code, s.name, s.manufacturer, s.model_name].join("")).includes(words);
-  });
+  }), (r) => r.asset);
 }
 
 // 확인 필요를 원인별, 부서별로 센다. 표의 이름을 누르면 아래 목록이 걸러진다.
@@ -153,9 +169,9 @@ function reconcileScreen(view) {
   <div class="actions"><button class="button">찾기</button></div></form>
   <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-rec"${!rows.length && new Safe(" disabled")}>${view.rec === "CHECK" ? "확인 요청 엑셀로 저장" : "엑셀로 저장"}</button>
   ${isItam() && h`<button class="button" data-do="ai-review"${!rows.length && new Safe(" disabled")}>이 쪽을 AI로 검토</button>`}${unmatched > 0 && h`<button class="button" data-do="ai-model">AI로 모델명 짝 찾기 (${unmatched})</button>`}</div>
-  ${rows.length ? assetTable(["추천 근거", "검토"], pageOf(view, rows, 30).map((r) => {
+  ${rows.length ? assetTable(view, [["추천 근거"], ["검토"]], pageOf(view, rows, 30).map((r) => {
     const s = r.asset, d = decisionOf(r);
-    return h`<tr>${assetCells(s, h`<button class="link" data-do="open-result" data-id="${r.id}">${s.name || s.code || "이름 없음"}</button>`)}
+    return h`<tr>${assetCells(s, h`<button class="link" data-do="open-result" data-id="${r.id}">${assetLabel(s)}</button>`)}
     <td class="reason">${r.reasons.map((x) => h`${x.text}<br>`)}${r.replace && chip("교체 검토", "hot")}</td>
     <td class="nowrap">${d?.itam ? chip(DECISIONS.itam.find((x) => x[0] === d.itam)[1], d.itam === "confirm" ? "go" : "") : d?.biz ? h`현업 ${DECISIONS.biz.find((x) => x[0] === d.biz)[1]}` : h`<span class="quiet">미정</span>`}</td></tr>`;
   })) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
@@ -192,21 +208,21 @@ function hasContractFilter(code, want) {
 }
 function assetRows(view) {
   const words = compact(view.q || "");
-  return DB.assets.filter((a) => ASSET_FILTERS.every((k) => !view[k] || a[k] === view[k])
+  return sortAssets(view, DB.assets.filter((a) => ASSET_FILTERS.every((k) => !view[k] || a[k] === view[k])
     && hasContractFilter(a.code, view.contract) && (view.check !== "issues" || a.issues) && (view.check !== "missing" || a.missing)
-    && (!words || compact([a.code, a.name, a.manufacturer, a.model_name, a.serial_number, a.contract_name].join("|")).includes(words)));
+    && (!words || compact([a.code, a.name, a.manufacturer, a.model_name, a.serial_number, a.contract_name].join("|")).includes(words))));
 }
 
 function assetsScreen(view) {
   view.asset_status ??= "사용";
   const rows = assetRows(view), nav = pager(view, rows.length, 50);
   return h`<h1>자산 현황</h1><p class="lead">전체 ${comma(DB.assets.length)}건 중 ${comma(rows.length)}건</p>${needFiles()}
-  <form class="filters" data-form="filter"><label class="wide">검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델, 시리얼번호, 계약명"></label>
-  ${ASSET_FILTERS.map((k) => h`<label>${LABEL[k]}<select name="${k}" data-change="filter">${options([["", "전체"], ...[...new Set(DB.assets.map((a) => a[k]))].filter(Boolean).sort().map((v) => [v, v])], view[k] || "")}</select></label>`)}
+  <form class="filters" data-form="filter">${ASSET_FILTERS.map((k) => h`<label>${LABEL[k]}<select name="${k}" data-change="filter">${options([["", "전체"], ...[...new Set(DB.assets.map((a) => a[k]))].filter(Boolean).sort().map((v) => [v, v])], view[k] || "")}</select></label>`)}
   <label>통합보수정비 계약<select name="contract" data-change="filter">${options([["", "전체"], ...CONTRACT_FILTER, ...contractNames().map((c) => [c, c])], view.contract || "")}</select></label>
   <label>확인<select name="check" data-change="filter">${options([["", "전체"], ["issues", "확인 필요"], ["missing", "최근 엑셀에 없음"]], view.check || "")}</select></label>
+  <label class="wide">검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델, 시리얼번호, 계약명"></label>
   <div class="actions"><button class="button primary">찾기</button><button class="button" type="button" data-do="export-assets">엑셀로 저장</button></div></form>
-  ${rows.length ? assetTable(["상태", "통합보수정비 계약"], pageOf(view, rows, 50).map((a) => h`<tr>${assetCells(a)}<td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${contractCell(a.code)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
+  ${rows.length ? assetTable(view, [["상태", "asset_status"], ["통합보수정비 계약", "contract"]], pageOf(view, rows, 50).map((a) => h`<tr>${assetCells(a)}<td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${contractCell(a.code)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
 
 function assetScreen(code) {
@@ -298,6 +314,8 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["목록 정렬", "자산 목록의 컬럼 제목을 누르면 오름차순, 내림차순, 원래 순서로 바뀝니다."],
+  ["자산 목록을 간결하게", "자산명 칸에는 모델명과 제조사만 보입니다. 원래 자산명과 자산코드는 눌러서 여는 상세 화면에 있습니다."],
   ["역할별 메뉴와 자산 목록", "현업자산관리자에게는 필요한 메뉴만 보입니다. 자산 목록은 취득일, 자산명, 대·중·소분류, 단위업무, 사용부서부터 보여 줍니다."],
   ["대상 아님 기준 추가", "보수유지가 '없음'이거나 보증이 100년 가까이 남은 자산은 대상 아님으로 봅니다. 사유를 골라 따로 볼 수 있습니다."],
   ["확인 필요 정리", "확인 필요를 원인과 부서별로 나누고 할 일을 보여 줍니다. 부서에 보낼 확인 요청 엑셀을 저장합니다."],

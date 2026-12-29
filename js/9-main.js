@@ -81,8 +81,14 @@ const ACTIONS = {
   },
   sync: () => runSync(),
   page: ({ step }) => { viewOf(location_().name).page += Number(step); draw(); },
+  sort: ({ key }) => {
+    const view = viewOf(location_().name), again = view.sort === key;
+    if (again && view.down) { view.sort = ""; view.down = false; } else { view.sort = key; view.down = again; }
+    view.page = 1;
+    draw(true);
+  },
   pick: ({ key, value }) => { View.reconcile = { ...View.reconcile, [key]: value, page: 1 }; draw(true); },
-  rec: ({ rec }) => { View.reconcile = { rec }; draw(true); },
+  rec: ({ rec }) => { const { sort, down } = viewOf("reconcile"); View.reconcile = { rec, sort, down }; draw(true); },
   open: ({ to }) => go(to),
   "export-targets": ({ name }) => saveExcel(name === "removal" ? "해지대상" : "추가대상", ["자산코드", "자산명", "제조사", "모델명", "시리얼번호", "관리부서", "관리자", "위치", "취득일", "사유"],
     filteredTargets(name).map(({ asset: a, reasons }) => [a.code, a.name, a.manufacturer, a.model_name, a.serial_number, a.managing_department, a.manager, a.location, a.acquired_on, reasons.map((x) => x.text).join(", ")])),

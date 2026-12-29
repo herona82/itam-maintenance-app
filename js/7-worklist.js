@@ -34,8 +34,8 @@ function additionTargets() {
 const REMOVAL_REASON = { eos: "EOS 지남", life_past: "내용연수 지남", life_soon: "내용연수 3개월 이내" };
 function filteredTargets(name) {
   const view = View[name] || {}, words = compact(view.q || "");
-  return (name === "removal" ? removalTargets() : additionTargets()).filter(({ asset: a, reasons }) => (!view.dept || a.managing_department === view.dept)
-    && (!view.reason || reasons.some((x) => x.code === view.reason)) && (!words || compact([a.code, a.name, a.manufacturer, a.model_name].join("|")).includes(words)));
+  return sortAssets(view, (name === "removal" ? removalTargets() : additionTargets()).filter(({ asset: a, reasons }) => (!view.dept || a.managing_department === view.dept)
+    && (!view.reason || reasons.some((x) => x.code === view.reason)) && (!words || compact([a.code, a.name, a.manufacturer, a.model_name].join("|")).includes(words))), (t) => t.asset);
 }
 
 // ── 신규 자산 등록과 승인 ──
@@ -86,7 +86,7 @@ function targetScreen(name, view, title, lead, extra) {
   <label>관리부서<select name="dept" data-change="filter">${options([["", "전체"], ...depts.map((d) => [d, d])], view.dept || "")}</select></label>
   <div class="actions"><button class="button">찾기</button></div></form>
   <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-targets" data-name="${name}"${!rows.length && new Safe(" disabled")}>엑셀로 저장</button></div>
-  ${rows.length ? assetTable(["사유"], pageOf(view, rows, 30).map(({ asset: a, reasons }) => h`<tr>${assetCells(a)}<td class="reason">${reasons.map((x) => h`${x.text}<br>`)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
+  ${rows.length ? assetTable(view, [["사유"]], pageOf(view, rows, 30).map(({ asset: a, reasons }) => h`<tr>${assetCells(a)}<td class="reason">${reasons.map((x) => h`${x.text}<br>`)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
 
 function removalScreen(view) {

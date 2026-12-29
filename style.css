@@ -73,11 +73,16 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .asset-table table { font-size: 14px; }
 .asset-table th, .asset-table td { padding: 10px 8px; word-break: keep-all; overflow-wrap: break-word; vertical-align: top; }
 .asset-table th { white-space: nowrap; }
-.asset-table td:nth-child(2) { min-width: 160px; overflow-wrap: anywhere; }
+.asset-table td:nth-child(2) { width: 17%; min-width: 150px; overflow-wrap: anywhere; }
+.asset-table td:nth-child(6), .asset-table td:nth-child(7) { width: 13%; }
 .asset-table td:nth-child(3), .asset-table td:nth-child(4), .asset-table td:nth-child(5) { white-space: nowrap; }
 .asset-table .link { min-height: 0; }
+.asset-table thead th { padding-top: 0; padding-bottom: 0; vertical-align: middle; height: 44px; }
+.sort { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.sort span { margin-left: 3px; font-size: 10px; }
+[aria-sort="ascending"], [aria-sort="descending"] { color: var(--green); }
 .asset-table .reason { min-width: 230px; }
-@media (max-width: 900px) { .asset-table table { font-size: 13px; } .asset-table th, .asset-table td { padding: 9px 5px; } .asset-table td:nth-child(2) { min-width: 118px; } }
+@media (max-width: 900px) { .asset-table table { font-size: 13px; } .asset-table td { padding: 9px 5px; } .asset-table thead th { padding: 0 5px; } .asset-table td:nth-child(2) { min-width: 118px; } }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 4px; font-size: 13px; font-weight: 700; background: #e9ebe6; }
 .chip.go { background: #d8ece4; color: #0a4d3d; }
 .chip.wait { background: #fff0bf; color: #654a00; }
