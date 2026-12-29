@@ -181,7 +181,7 @@ const contractCell = (code) => {
 };
 
 const LINK_SCREENS = {
-  contracts: { title: "통합보수정비 계약", file: "통합보수정비계약", all: () => true, kind: null },
+  contracts: { title: "통합보수정비 현황", file: "통합보수정비현황", all: () => true, kind: null },
   external: { title: "ITAM 이외 자산현황", file: "ITAM이외자산", all: (l) => Boolean(l.external) && l.state !== "closed", kind: ["구분", null, (l) => [l.external]] },
   checks: { title: "계약 확인 필요", file: "계약확인필요", all: (l) => l.checks.length > 0, kind: ["사유", Object.entries(LINK_CHECK), (l) => l.checks] },
 };

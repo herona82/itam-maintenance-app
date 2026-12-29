@@ -70,6 +70,14 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .button:disabled { background: #eceeea; border-color: #d9dcd6; color: #5d635e; cursor: progress; }
 .wide-table { min-width: 940px; font-size: 13.5px; }
 .wide-table th, .wide-table td { padding: 11px 9px; }
+.asset-table table { font-size: 14px; }
+.asset-table th, .asset-table td { padding: 10px 8px; word-break: keep-all; overflow-wrap: break-word; vertical-align: top; }
+.asset-table th { white-space: nowrap; }
+.asset-table td:nth-child(2) { min-width: 160px; overflow-wrap: anywhere; }
+.asset-table td:nth-child(3), .asset-table td:nth-child(4), .asset-table td:nth-child(5) { white-space: nowrap; }
+.asset-table .link { min-height: 0; }
+.asset-table .reason { min-width: 230px; }
+@media (max-width: 900px) { .asset-table table { font-size: 13px; } .asset-table th, .asset-table td { padding: 9px 5px; } .asset-table td:nth-child(2) { min-width: 118px; } }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 4px; font-size: 13px; font-weight: 700; background: #e9ebe6; }
 .chip.go { background: #d8ece4; color: #0a4d3d; }
 .chip.wait { background: #fff0bf; color: #654a00; }

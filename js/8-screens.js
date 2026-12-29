@@ -15,17 +15,24 @@ const options = (list, chosen) => list.map(([value, label]) => h`<option value="
 const table = (heads, rows) => h`<div class="table-wrap"><table><thead><tr>${heads.map((t) => h`<th scope="col">${t}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 const empty = (text) => h`<p class="notice">${text}</p>`;
 
-const MENU = [
-  ["업무", [["home", "홈"], ["removal", "해지 대상", "biz"], ["addition", "추가 대상", "biz"], ["requests", "신규 자산 승인", "itam"], ["reconcile", "대사·추천"], ["assets", "자산 현황"], ["contracts", "통합보수정비 계약"], ["external", "ITAM 이외 자산현황"], ["checks", "계약 확인 필요"]]],
-  ["기준 자료", [["eos", "EOS/EOSL"], ["life", "내용연수"], ["import", "엑셀 불러오기", "itam"]]],
-  ["관리", [["history", "작업 이력"], ["settings", "설정"], ["guide", "사용 안내"]]],
-];
+// 역할마다 보이는 메뉴와 순서. 여기 없는 화면은 주소를 직접 넣어도 홈이 열린다.
+const COMMON_MENU = ["관리", [["history", "작업 이력"], ["settings", "설정"], ["guide", "사용 안내"]]];
+const MENU = {
+  biz: [["업무", [["home", "홈"], ["assets", "자산 현황"], ["removal", "해지 대상"], ["addition", "추가 대상"], ["reconcile", "대사·추천"]]], COMMON_MENU],
+  itam: [
+    ["업무", [["home", "홈"], ["assets", "자산 현황"], ["external", "ITAM 이외 자산현황"], ["reconcile", "대사·추천"], ["contracts", "통합보수정비 현황"], ["checks", "계약 확인 필요"], ["requests", "신규 자산 승인"]]],
+    ["기준 자료", [["eos", "EOS/EOSL"], ["life", "내용연수"], ["import", "엑셀 불러오기"]]],
+    COMMON_MENU,
+  ],
+};
+const menuKeys = (role) => new Set(MENU[role].flatMap(([, items]) => items.map(([key]) => key)));
 
-// ITAM관리자는 자산 현황을 홈 바로 아래에서 본다.
-const menuOf = (role) => (role !== "itam" ? MENU : MENU.map(([group, items]) => {
-  const at = items.findIndex(([key]) => key === "assets");
-  return [group, at < 0 ? items : [items[0], items[at], ...items.slice(1).filter((item) => item !== items[at])]];
-}));
+// 자산 목록은 모두 이 일곱 칸으로 시작한다. 나머지 칸은 화면마다 뒤에 붙인다.
+const ASSET_HEADS = ["취득일", "자산명", "대분류", "중분류", "소분류", "단위업무", "사용부서"];
+const assetLink = (a) => h`<a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code || "이름 없음"}</a>`;
+const assetCells = (a, title = assetLink(a)) => h`<td class="nowrap">${a.acquired_on || "-"}</td><td>${title}<br><span class="quiet">${a.code || "자산코드 없음"}<br>${[a.manufacturer, a.model_name].filter(Boolean).join(" ")}</span></td>
+  <td>${a.category_major || "-"}</td><td>${a.category_middle || "-"}</td><td>${a.category_minor || "-"}</td><td>${a.business_unit || "-"}</td><td>${a.using_department || "-"}${a.managing_department && a.managing_department !== a.using_department && h`<br><span class="quiet">관리 ${a.managing_department}</span>`}</td>`;
+const assetTable = (heads, rows) => h`<div class="asset-table">${table([...ASSET_HEADS, ...heads], rows)}</div>`;
 
 function pager(view, total, size) {
   const pages = Math.max(1, Math.ceil(total / size));
@@ -58,7 +65,7 @@ function frame(route, body) {
   const dirty = dirtyTables().length;
   const state = !isConnected() ? "GitHub 연결 필요" : dirty ? "GitHub에 올리지 않은 변경 있음" : Session.note ? "GitHub 연결 안 됨" : "GitHub와 같음";
   return h`<header class="top"><a class="brand" href="#/home">IT자산 통합보수정비</a><div class="who"><span class="state">${state}</span>${isConnected() && h`<button class="button" data-do="sync">동기화</button>`}<span>${ROLE[Session.role]}</span><button class="button" data-do="lock">로그아웃</button></div></header>
-  <div class="body"><nav class="menu" aria-label="주 메뉴">${menuOf(Session.role).map(([group, items]) => h`<p class="group">${group}</p>${items.filter((i) => !i[2] || i[2] === Session.role).map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}${key === "requests" && waitingRequests().length > 0 && h` <span class="badge" aria-label="승인 대기">${waitingRequests().length}</span>`}</a>`)}`)}</nav>
+  <div class="body"><nav class="menu" aria-label="주 메뉴">${MENU[Session.role].map(([group, items]) => h`<p class="group">${group}</p>${items.map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}${key === "requests" && waitingRequests().length > 0 && h` <span class="badge" aria-label="승인 대기">${waitingRequests().length}</span>`}</a>`)}`)}</nav>
   <main>${!isConnected() && route !== "settings" && h`<div class="message warning connect"><span><strong>자료가 이 기기에만 있습니다.</strong> GitHub에 연결해야 다른 PC와 아이패드에서 볼 수 있습니다.</span><a class="button primary" href="#/settings">GitHub에 연결하기</a></div>`}${Session.note && h`<p class="message warning">${Session.note} 이 기기에는 저장돼 있습니다.</p>`}${body}</main></div>`;
 }
 
@@ -146,10 +153,10 @@ function reconcileScreen(view) {
   <div class="actions"><button class="button">찾기</button></div></form>
   <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-rec"${!rows.length && new Safe(" disabled")}>${view.rec === "CHECK" ? "확인 요청 엑셀로 저장" : "엑셀로 저장"}</button>
   ${isItam() && h`<button class="button" data-do="ai-review"${!rows.length && new Safe(" disabled")}>이 쪽을 AI로 검토</button>`}${unmatched > 0 && h`<button class="button" data-do="ai-model">AI로 모델명 짝 찾기 (${unmatched})</button>`}</div>
-  ${rows.length ? table(["자산", "모델", "추천 근거", "검토"], pageOf(view, rows, 30).map((r) => {
+  ${rows.length ? assetTable(["추천 근거", "검토"], pageOf(view, rows, 30).map((r) => {
     const s = r.asset, d = decisionOf(r);
-    return h`<tr><td><button class="link" data-do="open-result" data-id="${r.id}">${s.name || s.code || "이름 없음"}</button><br><span class="quiet">${s.code || "자산코드 없음"}${s.managing_department && " · " + s.managing_department}</span></td>
-    <td>${s.model_name || "-"}<br><span class="quiet">${s.manufacturer}</span></td><td>${r.reasons.map((x) => h`${x.text}<br>`)}${r.replace && chip("교체 검토", "hot")}</td>
+    return h`<tr>${assetCells(s, h`<button class="link" data-do="open-result" data-id="${r.id}">${s.name || s.code || "이름 없음"}</button>`)}
+    <td class="reason">${r.reasons.map((x) => h`${x.text}<br>`)}${r.replace && chip("교체 검토", "hot")}</td>
     <td class="nowrap">${d?.itam ? chip(DECISIONS.itam.find((x) => x[0] === d.itam)[1], d.itam === "confirm" ? "go" : "") : d?.biz ? h`현업 ${DECISIONS.biz.find((x) => x[0] === d.biz)[1]}` : h`<span class="quiet">미정</span>`}</td></tr>`;
   })) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
@@ -199,7 +206,7 @@ function assetsScreen(view) {
   <label>통합보수정비 계약<select name="contract" data-change="filter">${options([["", "전체"], ...CONTRACT_FILTER, ...contractNames().map((c) => [c, c])], view.contract || "")}</select></label>
   <label>확인<select name="check" data-change="filter">${options([["", "전체"], ["issues", "확인 필요"], ["missing", "최근 엑셀에 없음"]], view.check || "")}</select></label>
   <div class="actions"><button class="button primary">찾기</button><button class="button" type="button" data-do="export-assets">엑셀로 저장</button></div></form>
-  ${rows.length ? table(["자산", "모델", "분류", "관리부서", "상태", "통합보수정비 계약"], pageOf(view, rows, 50).map((a) => h`<tr><td><a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code}</a><br><span class="quiet">${a.code}</span></td><td>${a.model_name || "-"}<br><span class="quiet">${a.manufacturer}</span></td><td>${a.category_middle}<br><span class="quiet">${a.category_minor}</span></td><td>${a.managing_department}</td><td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${contractCell(a.code)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
+  ${rows.length ? assetTable(["상태", "통합보수정비 계약"], pageOf(view, rows, 50).map((a) => h`<tr>${assetCells(a)}<td class="nowrap">${a.asset_status}${a.issues && h`<br>${chip("확인 필요", "wait")}`}</td><td class="nowrap">${contractCell(a.code)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
 
 function assetScreen(code) {
@@ -291,12 +298,13 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["역할별 메뉴와 자산 목록", "현업자산관리자에게는 필요한 메뉴만 보입니다. 자산 목록은 취득일, 자산명, 대·중·소분류, 단위업무, 사용부서부터 보여 줍니다."],
   ["대상 아님 기준 추가", "보수유지가 '없음'이거나 보증이 100년 가까이 남은 자산은 대상 아님으로 봅니다. 사유를 골라 따로 볼 수 있습니다."],
   ["확인 필요 정리", "확인 필요를 원인과 부서별로 나누고 할 일을 보여 줍니다. 부서에 보낼 확인 요청 엑셀을 저장합니다."],
   ["장기 미계약 분리", "무상보증이 끝난 지 1년이 넘었고 계약에 없는 자산을 편입 추천에서 빼고 따로 모읍니다."],
   ["운영현황을 기준파일로 통합", "운영현황 파일을 따로 올리지 않습니다. 대사는 자산내역, 기준파일, 내역서로 합니다."],
   ["엑셀을 모두 고른 뒤 GitHub에 올리기", "자산내역, 기준파일, 내역서를 나눠서 골라도 됩니다. 연결과 금액 합계를 검사하고, 세 자료가 준비된 뒤 버튼을 눌러야 올립니다."],
-  ["통합보수정비 계약", "기준파일과 계약별 내역서로 자산의 계약 여부를 확인하고, ITAM 이외 자산과 확인할 항목을 따로 보여 줍니다."],
+  ["통합보수정비 현황", "기준파일과 계약별 내역서로 자산의 계약 여부를 확인하고, ITAM 이외 자산과 확인할 항목을 따로 보여 줍니다."],
   ["비밀번호 변경", "ITAM관리자가 설정에서 두 역할의 비밀번호를 바꿉니다."],
   ["해지 대상, 추가 대상", "현업이 EOS와 내용연수, 무상 종료일로 대상을 보고 엑셀로 저장합니다."],
   ["신규 자산 등록과 승인", "현업이 등록하고 ITAM관리자가 승인하면 자산 현황에 들어갑니다."],

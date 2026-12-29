@@ -12,7 +12,8 @@ const MENU_OF = { result: "reconcile", asset: "assets", "eos-edit": "eos", ai: "
 
 function location_() {
   const [, name = "home", ...rest] = window.location.hash.split("/");
-  return { name: SCREENS[name] ? name : "home", param: decodeURIComponent(rest.join("/")) };
+  const hidden = menuKeys("itam").has(name) && !menuKeys(Session.role).has(name);
+  return { name: SCREENS[name] && !hidden ? name : "home", param: decodeURIComponent(rest.join("/")) };
 }
 const viewOf = (name) => (View[name] ||= {});
 

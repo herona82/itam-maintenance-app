@@ -86,7 +86,7 @@ function targetScreen(name, view, title, lead, extra) {
   <label>관리부서<select name="dept" data-change="filter">${options([["", "전체"], ...depts.map((d) => [d, d])], view.dept || "")}</select></label>
   <div class="actions"><button class="button">찾기</button></div></form>
   <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-targets" data-name="${name}"${!rows.length && new Safe(" disabled")}>엑셀로 저장</button></div>
-  ${rows.length ? table(["자산", "모델", "관리부서", "사유"], pageOf(view, rows, 30).map(({ asset: a, reasons }) => h`<tr><td><a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code}</a><br><span class="quiet">${a.code}</span></td><td>${a.model_name || "-"}<br><span class="quiet">${a.manufacturer}</span></td><td>${a.managing_department || "-"}<br><span class="quiet">${a.location}</span></td><td>${reasons.map((x) => h`${x.text}<br>`)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
+  ${rows.length ? assetTable(["사유"], pageOf(view, rows, 30).map(({ asset: a, reasons }) => h`<tr>${assetCells(a)}<td class="reason">${reasons.map((x) => h`${x.text}<br>`)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
 
 function removalScreen(view) {

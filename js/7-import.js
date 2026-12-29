@@ -208,5 +208,5 @@ function savedScreen(rows) {
   return h`<h1>${waiting ? "이 기기에 저장했습니다" : "GitHub에 올렸습니다"}</h1><p class="lead">저장한 파일을 다시 열어 내용이 같은지 확인했습니다.</p>
   ${waiting ? h`<p class="message warning">아직 GitHub에 올리지 못해 다른 기기에서는 볼 수 없습니다. ${isConnected() ? `${Session.note || ""} 위쪽의 동기화를 누르세요.` : "설정에서 GitHub에 연결하세요."}</p>` : ""}
   ${table(["저장한 자료", "건수", "이 기기", "GitHub"], rows.map(({ name, count }) => h`<tr><th scope="row">${TABLES[name].title}<br><span class="quiet">${tablePath(name)}</span></th><td class="num">${comma(count)}</td><td>${chip("확인함", "go")}</td><td>${isConnected() && !Session.files[name]?.dirty ? chip("올림", "go") : chip("대기", "wait")}</td></tr>`))}
-  <div class="actions"><a class="button primary" href="#/contracts">통합보수정비 계약 보기</a><a class="button" href="#/checks">계약 확인 필요 보기</a><button class="button" data-do="cancel-import">더 불러오기</button></div>`;
+  <div class="actions"><a class="button primary" href="#/contracts">통합보수정비 현황 보기</a><a class="button" href="#/checks">계약 확인 필요 보기</a><button class="button" data-do="cancel-import">더 불러오기</button></div>`;
 }
