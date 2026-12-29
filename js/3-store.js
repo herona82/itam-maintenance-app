@@ -2,7 +2,7 @@
 "use strict";
 
 const DB = {}; // 화면이 쓰는 표. DB.assets 는 자산 목록이다.
-const Session = { role: null, keys: null, keyFile: null, demo: false, config: null, token: "", files: {}, note: "" };
+const Session = { role: null, keys: null, keyFile: null, config: null, token: "", files: {}, note: "" };
 const DB_FOLDER = "db/", KEY_FILE = "db/keys.json", BRANCH = "main";
 
 class GitHubError extends Error {}
@@ -110,7 +110,6 @@ async function loadLocalTables() {
 // 바뀐 표를 이 기기에 저장하고, GitHub에 연결돼 있으면 바로 올린다.
 async function saveTables(names, action) {
   DB.history.push({ at: new Date().toISOString(), role: Session.role, action });
-  if (Session.demo) return;
   for (const name of new Set([...names, "history"])) {
     const bytes = await packTable(name, DB[name], Session.keys);
     const record = { sha: Session.files[name]?.sha ?? null, dirty: true };
@@ -125,7 +124,7 @@ const isConnected = () => Boolean(Session.config?.repo && Session.token);
 
 // prefer: 양쪽이 모두 바뀌었을 때 "remote"(GitHub 자료) 또는 "local"(이 기기 자료)을 고른다.
 async function sync(prefer) {
-  if (Session.demo || !isConnected()) return { pulled: [], pushed: [] };
+  if (!isConnected()) return { pulled: [], pushed: [] };
   const remote = await remoteFiles();
   if (remote.files[KEY_FILE]) {
     if (remote.files[KEY_FILE] !== Session.config.keySha) {
@@ -191,6 +190,7 @@ async function updateConfig(values) {
   await localSet("config", Session.config);
 }
 
+// 화면에는 자료를 새로 만드는 단추가 없다. 시험할 때와, 자료를 처음부터 다시 만들어야 할 때만 쓴다.
 async function createStore(itamPassword, bizPassword) {
   const keyFile = await createKeyFile(itamPassword, bizPassword);
   await localClear();
@@ -204,7 +204,7 @@ async function createStore(itamPassword, bizPassword) {
 async function unlock(password) {
   const keyFile = await localGet("keys");
   const { role, keys } = await openKeyFile(keyFile, password);
-  Object.assign(Session, { role, keys, keyFile, demo: false, note: "", token: "", config: (await localGet("config")) || {} });
+  Object.assign(Session, { role, keys, keyFile, note: "", token: "", config: (await localGet("config")) || {} });
   if (Session.config.token) {
     Session.token = new TextDecoder().decode(await decrypt(keys.common, Session.config.token, "token"));
   }
@@ -214,7 +214,7 @@ async function unlock(password) {
 
 // 연결돼 있으면 GitHub에 먼저 올린다. 올리지 못하면 이 기기의 비밀번호도 바꾸지 않아 서로 어긋나지 않는다.
 async function changePassword(itamPassword, role, newPassword) {
-  if (Session.demo || Session.role !== "itam") throw new Error("비밀번호는 ITAM관리자만 바꿀 수 있습니다.");
+  if (Session.role !== "itam") throw new Error("비밀번호는 ITAM관리자만 바꿀 수 있습니다.");
   await sync();
   const keyFile = await replacePassword(Session.keyFile, itamPassword, role, newPassword);
   let keySha;
@@ -235,7 +235,7 @@ async function joinStore(repo, token, password) {
   const { role, keys } = await openKeyFile(keyFile, password);
   await localClear();
   await localSet("keys", keyFile);
-  Object.assign(Session, { role, keys, keyFile, demo: false, token, config: {} });
+  Object.assign(Session, { role, keys, keyFile, token, config: {} });
   navigator.storage?.persist?.();
   await updateConfig({ repo, token: await encrypt(keys.common, utf8.encode(token), "token") });
   await loadLocalTables();
@@ -250,10 +250,4 @@ async function connectGitHub(repo, token) {
   Session.token = token;
   await updateConfig({ repo, token: await encrypt(Session.keys.common, utf8.encode(token), "token") });
   return sync();
-}
-
-function startDemo(role) {
-  Object.assign(Session, { role, keys: { common: 1, ...(role === "itam" && { money: 1 }) }, demo: true, config: {}, files: {}, note: "", token: "" });
-  emptyTables();
-  fillSample();
 }

@@ -118,7 +118,7 @@ blockquote { margin: 0 0 16px; padding: 12px 16px; border-radius: 6px; backgroun
 .top .button { background: transparent; border-color: #7fa298; color: #fff; }
 .state { font-size: 14px; }
 .menu { position: relative; }
-.menu .group { margin: 14px 14px 4px; color: var(--quiet); font-size: 13px; }
+.menu .group { margin: 22px 14px 6px; color: var(--ink); font-size: 18px; font-weight: 700; }
 .menu .group:first-child { margin-top: 0; }
 .start { max-width: 520px; margin: 40px auto; padding: 0 20px; }
 .start h1 { margin-bottom: 8px; }

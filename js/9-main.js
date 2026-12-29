@@ -70,7 +70,6 @@ const lifeForm = (form) => [...form.querySelectorAll("tbody tr")].map((tr) => {
 });
 
 const ACTIONS = {
-  demo: ({ role }) => { startDemo(role); cached = null; go("home"); },
   lock: () => { window.location.hash = ""; window.location.reload(); },
   async forget() {
     if (!confirm("이 기기에 저장된 자료를 지울까요?")) return;
@@ -144,13 +143,6 @@ const FORMS = {
     draw();
   },
   async join(data) { await joinStore(data.repo.trim(), data.token.trim(), data.password); cached = null; go("home"); },
-  async create(data) {
-    if (data.itam !== data.itam2 || data.biz !== data.biz2) throw new Error("다시 입력한 비밀번호가 다릅니다.");
-    if (data.itam === data.biz) throw new Error("두 역할의 비밀번호를 다르게 정하세요.");
-    await createStore(data.itam, data.biz);
-    cached = null;
-    go("home");
-  },
   async connect(data) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(data.repo.trim())) throw new Error("저장소를 '계정/저장소' 형식으로 적으세요.");
     const { private: isPrivate } = await github("", {}, { repo: data.repo.trim(), token: data.token.trim() });
@@ -271,7 +263,7 @@ document.addEventListener("change", (event) => {
   if (file) run(() => readFile(event.target)); else if (name) run(() => CHANGES[name](event.target));
 });
 window.addEventListener("hashchange", () => run(draw));
-window.addEventListener("beforeunload", (event) => { if (Session.role && !Session.demo && isConnected() && dirtyTables().length) event.preventDefault(); });
+window.addEventListener("beforeunload", (event) => { if (Session.role && isConnected() && dirtyTables().length) event.preventDefault(); });
 // 다른 기기에서 바꾼 자료가 있으면 앱으로 돌아왔을 때 받아 온다.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Session.role && isConnected() && location_().name === "home") run(async () => { await syncQuietly(); cached = null; draw(true); });

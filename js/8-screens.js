@@ -21,6 +21,12 @@ const MENU = [
   ["관리", [["history", "작업 이력"], ["settings", "설정"], ["guide", "사용 안내"]]],
 ];
 
+// ITAM관리자는 자산 현황을 홈 바로 아래에서 본다.
+const menuOf = (role) => (role !== "itam" ? MENU : MENU.map(([group, items]) => {
+  const at = items.findIndex(([key]) => key === "assets");
+  return [group, at < 0 ? items : [items[0], items[at], ...items.slice(1).filter((item) => item !== items[at])]];
+}));
+
 function pager(view, total, size) {
   const pages = Math.max(1, Math.ceil(total / size));
   view.page = Math.min(Math.max(1, view.page || 1), pages);
@@ -34,42 +40,26 @@ const fold = (title, body, open) => h`<details${open && new Safe(" open")}><summ
 const link = (url, text) => h`<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
 const tokenHelp = (open) => fold("토큰 만드는 방법", h`<ol><li>${link("https://github.com/settings/personal-access-tokens/new", "GitHub의 토큰 만들기 화면")}을 엽니다.</li><li>Token name에 기기 이름(예: PC, 아이패드)을 적고, Expiration은 90일 이내로 정합니다.</li><li>Repository access에서 <strong>Only select repositories</strong>를 고르고 자료가 있는 비공개 저장소만 선택합니다.</li><li>Permissions에 <strong>Contents</strong>를 추가하고 <strong>Read and write</strong>로 바꿉니다.</li><li>Generate token을 누르고, 나온 토큰 옆의 복사 단추를 눌러 앱의 토큰 칸에 붙여넣습니다.</li></ol><p>토큰은 만들 때 한 번만 보입니다. 잃어버렸거나 만료됐으면 ${link("https://github.com/settings/personal-access-tokens", "토큰 목록")}에서 이름을 누르고 <strong>Regenerate token</strong>으로 새 값을 받습니다. 이전 값을 쓰던 기기에는 새 값을 다시 넣습니다.</p>`, open);
 
-// 아이패드의 Safari는 자신을 Mac이라고 알리므로 터치 여부로 구분한다.
-const isIpad = () => /iPad|iPhone/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-
 function startScreen(hasKeys) {
   const connect = h`<form class="stack" data-form="join">
     <label>GitHub 저장소<input name="repo" required placeholder="계정/저장소" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <label>GitHub 토큰<input name="token" type="password" required autocomplete="off"><small>이 저장소의 Contents 읽기·쓰기 권한만 준 토큰</small></label>
     <label>포탈 비밀번호<input name="password" type="password" required autocomplete="current-password"></label>
     <button class="button primary">연결하기</button></form>`;
-  const demo = h`<details><summary>가상 자료로 둘러보기</summary><div><p>지어낸 자료로 모든 화면을 써 봅니다. 저장되지 않습니다.</p><div class="actions"><button class="button" data-do="demo" data-role="itam">ITAM관리자로</button><button class="button" data-do="demo" data-role="biz">현업자산관리자로</button></div></div></details>`;
   if (hasKeys) {
     return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">비밀번호에 따라 역할이 정해집니다.</p>
       <form class="stack" data-form="unlock"><label>비밀번호<input name="password" type="password" required autofocus autocomplete="current-password"></label><button class="button primary">열기</button></form>
-      ${!isIpad() && demo}
       <details><summary>비밀번호를 잊었거나 다른 자료에 연결할 때</summary><div><p>현업자산관리자 비밀번호를 잊었으면 ITAM관리자가 설정에서 새로 정합니다. 그다음 아래 단추로 이 기기를 비우고 새 비밀번호로 다시 연결하세요. ITAM관리자 비밀번호는 되살릴 수 없습니다.</p><p>이 기기에 저장된 자료를 지우고 처음 화면으로 돌아갑니다. GitHub의 자료는 지워지지 않습니다.</p><button class="button" data-do="forget">이 기기의 자료 지우기</button></div></details></div>`;
   }
-  // 아이패드는 PC에서 만든 자료에 연결해 쓰기만 한다.
-  if (isIpad()) return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">이미 있는 자료에 연결합니다. 이 기기에서 한 번만 하면 됩니다.</p>${connect}${tokenHelp()}</div>`;
-  return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">이 기기에서 처음 엽니다. 하나를 고르세요.</p>
-    ${demo}
-    <details><summary>이미 있는 자료에 연결</summary><div><p>다른 기기에서 GitHub에 올린 자료를 가져옵니다.</p>${connect}${tokenHelp()}</div></details>
-    <details><summary>자료 새로 만들기</summary><div><p>처음 한 번, 한 기기에서만 합니다. 비밀번호를 잊으면 자료를 되살릴 수 없습니다.</p>
-      <form class="stack" data-form="create">
-      <label>ITAM관리자 비밀번호<input name="itam" type="password" required minlength="12" autocomplete="new-password"><small>12자 이상. 모든 자료를 엽니다.</small></label>
-      <label>한 번 더<input name="itam2" type="password" required autocomplete="new-password"></label>
-      <label>현업자산관리자 비밀번호<input name="biz" type="password" required minlength="12" autocomplete="new-password"><small>12자 이상. 금액을 뺀 자료를 엽니다.</small></label>
-      <label>한 번 더<input name="biz2" type="password" required autocomplete="new-password"></label>
-      <button class="button primary">만들기</button></form></div></details></div>`;
+  return h`<div class="start"><h1>IT자산 통합보수정비</h1><p class="lead">GitHub의 자료에 연결합니다. 이 기기에서 한 번만 하면 됩니다.</p>${connect}${tokenHelp()}</div>`;
 }
 
 function frame(route, body) {
-  const dirty = Session.demo ? 0 : dirtyTables().length;
-  const state = Session.demo ? "가상 자료 (저장 안 됨)" : !isConnected() ? "GitHub 연결 필요" : dirty ? "GitHub에 올리지 않은 변경 있음" : Session.note ? "GitHub 연결 안 됨" : "GitHub와 같음";
-  return h`<header class="top"><a class="brand" href="#/home">IT자산 통합보수정비</a><div class="who"><span class="state">${state}</span>${isConnected() && !Session.demo && h`<button class="button" data-do="sync">동기화</button>`}<span>${ROLE[Session.role]}</span><button class="button" data-do="lock">로그아웃</button></div></header>
-  <div class="body"><nav class="menu" aria-label="주 메뉴">${MENU.map(([group, items]) => h`<p class="group">${group}</p>${items.filter((i) => !i[2] || i[2] === Session.role).map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}</a>`)}`)}</nav>
-  <main>${!Session.demo && !isConnected() && route !== "settings" && h`<div class="message warning connect"><span><strong>자료가 이 기기에만 있습니다.</strong> GitHub에 연결해야 다른 PC와 아이패드에서 볼 수 있습니다.</span><a class="button primary" href="#/settings">GitHub에 연결하기</a></div>`}${Session.note && h`<p class="message warning">${Session.note} 이 기기에는 저장돼 있습니다.</p>`}${body}</main></div>`;
+  const dirty = dirtyTables().length;
+  const state = !isConnected() ? "GitHub 연결 필요" : dirty ? "GitHub에 올리지 않은 변경 있음" : Session.note ? "GitHub 연결 안 됨" : "GitHub와 같음";
+  return h`<header class="top"><a class="brand" href="#/home">IT자산 통합보수정비</a><div class="who"><span class="state">${state}</span>${isConnected() && h`<button class="button" data-do="sync">동기화</button>`}<span>${ROLE[Session.role]}</span><button class="button" data-do="lock">로그아웃</button></div></header>
+  <div class="body"><nav class="menu" aria-label="주 메뉴">${menuOf(Session.role).map(([group, items]) => h`<p class="group">${group}</p>${items.filter((i) => !i[2] || i[2] === Session.role).map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}</a>`)}`)}</nav>
+  <main>${!isConnected() && route !== "settings" && h`<div class="message warning connect"><span><strong>자료가 이 기기에만 있습니다.</strong> GitHub에 연결해야 다른 PC와 아이패드에서 볼 수 있습니다.</span><a class="button primary" href="#/settings">GitHub에 연결하기</a></div>`}${Session.note && h`<p class="message warning">${Session.note} 이 기기에는 저장돼 있습니다.</p>`}${body}</main></div>`;
 }
 
 // ── 홈 ──
@@ -316,9 +306,10 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
   ["비밀번호 변경", "ITAM관리자가 설정에서 두 역할의 비밀번호를 바꿉니다."],
+  ["첫 화면", "PC와 아이패드 모두 GitHub의 자료에 바로 연결합니다."],
   ["사용 안내", "PC, 아이패드, 토큰, 비밀번호 안내를 앱에서 봅니다."],
   ["GitHub 연결 안내", "연결하지 않았으면 모든 화면 위에 알립니다."],
-  ["아이패드", "앱 주소로 열고 이미 있는 자료에 연결합니다."],
+  ["아이패드", "앱 주소로 열고, 홈 화면에 추가해 앱처럼 씁니다."],
   ["AI가 돕는 업무", "EOS/EOSL 조사, 모델명 짝 찾기, 추천 검토 의견을 추가 요금 없이 씁니다."],
   ["대사·추천", "자산내역, 운영현황, 계약목록을 비교해 편입, 해지, 변경을 추천합니다."],
 ];
@@ -326,11 +317,10 @@ const guideScreen = () => h`<h1>사용 안내</h1><p class="lead">필요한 항�
   ${fold("PC에서 쓰기", h`<ol><li>저장소 폴더에서 <strong>git pull</strong>을 실행해 새 버전을 받습니다.</li><li>app 폴더의 index.html을 Chrome이나 Edge로 엽니다. 이미 열려 있으면 새로고침합니다.</li><li>포탈 비밀번호를 넣습니다. 위쪽에 <strong>GitHub와 같음</strong>이 보이면 최신 자료입니다.</li></ol><p>PC에서도 ${link(APP_URL, "앱 주소")}로 열 수 있고, 그때는 git pull이 필요 없습니다. 저장 공간이 달라서 처음 한 번은 저장소와 토큰을 넣어 다시 연결합니다.</p>`, true)}
   ${fold("아이패드에서 쓰기", h`<ol><li>PC 앱 위쪽에 <strong>GitHub와 같음</strong>이 보이는지 확인합니다.</li><li>아이패드의 Safari에서 ${link(APP_URL, APP_URL)}을 엽니다.</li><li><strong>공유 → 홈 화면에 추가</strong>를 누르고, 그다음부터는 홈 화면의 아이콘으로 엽니다.</li><li>자료가 있는 비공개 저장소${Session.config?.repo && h`(<strong>${Session.config.repo}</strong>)`}, 아이패드용 토큰, 포탈 비밀번호를 넣습니다. 한 번만 하면 됩니다.</li></ol><p>연결한 뒤에는 PC를 켜 두지 않아도 됩니다. 인터넷이 없으면 마지막으로 받은 자료를 봅니다.</p>`)}
   ${tokenHelp()}
-  ${fold("비밀번호", h`<ul><li><strong>바꾸기:</strong> ITAM관리자로 열고 설정의 비밀번호 변경을 씁니다.</li><li><strong>바꾼 뒤 다른 기기:</strong> 이전 비밀번호로 한 번 열면 새 자료를 받고, 그다음부터 새 비밀번호를 씁니다.</li><li><strong>현업자산관리자 비밀번호를 잊었을 때:</strong> ITAM관리자가 새로 정합니다. 현업 기기는 이 기기의 자료를 지우고 새 비밀번호로 다시 연결합니다.</li><li><strong>ITAM관리자 비밀번호를 잊었을 때:</strong> 되살릴 수 없습니다. 자료를 새로 만들고 엑셀을 다시 불러와야 합니다.</li></ul>`)}
+  ${fold("비밀번호", h`<ul><li><strong>바꾸기:</strong> ITAM관리자로 열고 설정의 비밀번호 변경을 씁니다.</li><li><strong>바꾼 뒤 다른 기기:</strong> 이전 비밀번호로 한 번 열면 새 자료를 받고, 그다음부터 새 비밀번호를 씁니다.</li><li><strong>현업자산관리자 비밀번호를 잊었을 때:</strong> ITAM관리자가 새로 정합니다. 현업 기기는 이 기기의 자료를 지우고 새 비밀번호로 다시 연결합니다.</li><li><strong>ITAM관리자 비밀번호를 잊었을 때:</strong> 되살릴 수 없습니다. 자료를 처음부터 다시 만들어야 합니다.</li></ul>`)}
   <h2>지금까지 만든 기능</h2>${table(["기능", "내용"], UPDATES.map(([name, text]) => h`<tr><td class="nowrap"><strong>${name}</strong></td><td>${text}</td></tr>`))}`;
 
 function settingsScreen() {
-  if (Session.demo) return h`<h1>설정</h1>${empty("가상 자료를 보는 중입니다. 로그아웃하면 처음 화면에서 실제 자료를 만들거나 연결할 수 있습니다.")}`;
   return h`<h1>설정</h1><h2>GitHub 연결</h2>${isConnected() ? h`<p>${Session.config.repo}에 연결됐습니다.${Session.syncedAt && ` 마지막 동기화 ${Session.syncedAt.toLocaleTimeString("ko-KR")}`}</p>` : h`<p>연결하면 다른 PC와 아이패드에서 같은 자료를 봅니다. 자료는 이 기기에서 암호화한 뒤 올립니다.</p>`}
   <form class="stack start" data-form="connect"><label>비공개 저장소<input name="repo" required value="${Session.config.repo || ""}" placeholder="계정/저장소" autocapitalize="off" autocorrect="off" spellcheck="false"></label><label>토큰<input name="token" type="password" required autocomplete="off"><small>기기마다 하나씩 만듭니다. 만드는 방법은 아래에 있습니다.</small></label><button class="button primary">${isConnected() ? "다시 연결" : "연결하고 올리기"}</button></form>
   ${tokenHelp(!isConnected())}
