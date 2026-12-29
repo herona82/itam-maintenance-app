@@ -4,7 +4,7 @@
 const root = document.getElementById("app");
 const SCREENS = {
   home: homeScreen, reconcile: reconcileScreen, result: (_, id) => resultScreen(id), assets: assetsScreen, asset: (_, code) => assetScreen(code),
-  eos: eosScreen, "eos-edit": (_, key) => eosEditScreen(key), life: lifeScreen, import: importScreen, ai: aiScreen, history: historyScreen, settings: settingsScreen,
+  eos: eosScreen, "eos-edit": (_, key) => eosEditScreen(key), life: lifeScreen, import: importScreen, ai: aiScreen, history: historyScreen, settings: settingsScreen, guide: guideScreen,
 };
 const MENU_OF = { result: "reconcile", asset: "assets", "eos-edit": "eos", ai: "" };
 
@@ -125,7 +125,24 @@ const ACTIONS = {
 };
 
 const FORMS = {
-  async unlock(data) { await unlock(data.password); cached = null; go("home"); },
+  async unlock(data) {
+    try { await unlock(data.password); } catch (error) {
+      if (error instanceof WrongPassword) error.message += " 다른 기기에서 비밀번호를 바꿨다면, 이 기기는 이전 비밀번호로 한 번 열어야 합니다.";
+      throw error;
+    }
+    cached = null;
+    go("home");
+  },
+  async password(data) {
+    if (data.next !== data.next2) throw new Error("다시 입력한 비밀번호가 다릅니다.");
+    try { await changePassword(data.current, data.role, data.next); } catch (error) {
+      if (error instanceof Conflict) throw new Error("다른 기기에서 바꾼 자료가 있어 비밀번호를 바꾸지 않았습니다. 동기화한 뒤 다시 하세요.");
+      throw error;
+    }
+    cached = null;
+    toast(`${ROLE[data.role]} 비밀번호를 바꿨습니다.`);
+    draw();
+  },
   async join(data) { await joinStore(data.repo.trim(), data.token.trim(), data.password); cached = null; go("home"); },
   async create(data) {
     if (data.itam !== data.itam2 || data.biz !== data.biz2) throw new Error("다시 입력한 비밀번호가 다릅니다.");

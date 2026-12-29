@@ -212,6 +212,22 @@ async function unlock(password) {
   await syncQuietly();
 }
 
+// 연결돼 있으면 GitHub에 먼저 올린다. 올리지 못하면 이 기기의 비밀번호도 바꾸지 않아 서로 어긋나지 않는다.
+async function changePassword(itamPassword, role, newPassword) {
+  if (Session.demo || Session.role !== "itam") throw new Error("비밀번호는 ITAM관리자만 바꿀 수 있습니다.");
+  await sync();
+  const keyFile = await replacePassword(Session.keyFile, itamPassword, role, newPassword);
+  let keySha;
+  if (isConnected()) {
+    const shas = await commitFiles(await remoteFiles(), { [KEY_FILE]: utf8.encode(JSON.stringify(keyFile, null, 1)) }, "포탈 열쇠 파일 업데이트");
+    keySha = shas[KEY_FILE];
+  }
+  Session.keyFile = keyFile;
+  await localSet("keys", keyFile);
+  if (keySha) await updateConfig({ keySha });
+  await saveTables([], `${role === "itam" ? "ITAM관리자" : "현업자산관리자"} 비밀번호 변경`);
+}
+
 // 다른 기기에서 만든 자료를 이 기기로 가져온다.
 async function joinStore(repo, token, password) {
   const keyFile = await remoteKeyFile({ repo, token });

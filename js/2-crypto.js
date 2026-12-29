@@ -50,20 +50,36 @@ async function createKeyFile(itamPassword, bizPassword) {
   return { version: 1, id: toBase64(randomBytes(9)), slots };
 }
 
-async function openKeyFile(keyFile, password) {
+// 비밀번호로 열리는 역할과 열쇠 원본을 돌려준다. 맞는 것이 없으면 null.
+async function openSlot(keyFile, password) {
   for (const slot of keyFile.slots) {
     if (slot.rounds > 5000000) continue;
     try {
       const key = await passwordKey(password, fromBase64(slot.salt), slot.rounds);
-      const secrets = JSON.parse(new TextDecoder().decode(await decrypt(key, fromBase64(slot.box), "slot:" + slot.role)));
-      const keys = {};
-      for (const [name, value] of Object.entries(secrets)) keys[name] = await importKey(fromBase64(value));
-      return { role: slot.role, keys };
+      return { role: slot.role, secrets: JSON.parse(new TextDecoder().decode(await decrypt(key, fromBase64(slot.box), "slot:" + slot.role))) };
     } catch (error) {
       if (error.name !== "OperationError") throw error;
     }
   }
-  throw new WrongPassword("비밀번호가 맞지 않습니다.");
+  return null;
+}
+
+async function openKeyFile(keyFile, password) {
+  const opened = await openSlot(keyFile, password);
+  if (!opened) throw new WrongPassword("비밀번호가 맞지 않습니다.");
+  const keys = {};
+  for (const [name, value] of Object.entries(opened.secrets)) keys[name] = await importKey(fromBase64(value));
+  return { role: opened.role, keys };
+}
+
+// 한 역할의 비밀번호만 바꾼 열쇠 파일을 만든다. 자료를 잠그는 열쇠는 그대로라 자료를 다시 암호화하지 않는다.
+async function replacePassword(keyFile, itamPassword, role, newPassword) {
+  const opened = await openSlot(keyFile, itamPassword);
+  if (opened?.role !== "itam") throw new WrongPassword("지금 쓰는 ITAM관리자 비밀번호가 맞지 않습니다.");
+  if (await openSlot(keyFile, newPassword)) throw new Error("이미 쓰고 있는 비밀번호입니다. 다른 비밀번호를 정하세요.");
+  const { common, money } = opened.secrets;
+  const slot = await makeSlot(role, newPassword, role === "itam" ? { common, money } : { common });
+  return { ...keyFile, slots: keyFile.slots.map((old) => (old.role === role ? slot : old)) };
 }
 
 async function pipe(bytes, stream) {
