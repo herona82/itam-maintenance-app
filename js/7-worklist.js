@@ -6,13 +6,14 @@ const isPart = (asset) => asset.category_middle === "부품";
 const isPaid = (r) => r.asset.maintenance_status === "유상" || r.contracts.some((c) => !c.end_on || c.end_on >= analysis().now);
 
 // 유상 보수정비 중이고, EOS가 지났거나 내용연수가 지났거나 90일 안에 끝나는 자산.
-// EOS 정보가 없으면 EOS는 따지지 않고 내용연수만 본다.
-function removalTargets() {
+// EOS/EOSL 정보가 없는 자산은 내용연수가 지났어도 뺀다. unknown이 true면 그렇게 빠진 자산을 돌려준다.
+function removalTargets(unknown = false) {
   const { results, now } = analysis(), limit = addDays(now, SOON_DAYS), lifecycle = new Map(DB.lifecycle.map((l) => [l.product, l])), targets = [];
   for (const r of results) {
     if (!r.asset || isPart(r.asset) || stateOf(r.asset.asset_status) === "retired" || !isPaid(r)) continue;
     const a = r.asset, eol = lifecycle.get(productKey(a.manufacturer, a.model_name)), life = usefulLifeOf(a), reasons = [];
     const eos = eol?.eos_on || (a.eos_on && !isOddDate(a.eos_on) ? a.eos_on : "");
+    if (unknown !== !(eos || eol?.eosl_on)) continue;
     if (eos && eos <= now) reasons.push({ code: "eos", on: eos, text: `EOS ${eos} 지남` });
     else if (!eos && eol?.eosl_on && eol.eosl_on <= now) reasons.push({ code: "eos", on: eol.eosl_on, text: `EOSL ${eol.eosl_on} 지남` });
     if (life && life.end < now) reasons.push({ code: "life_past", on: life.end, text: `내용연수 ${life.years}년 ${life.end} 지남` });
@@ -89,7 +90,11 @@ function targetScreen(name, view, title, lead, extra) {
   ${rows.length ? table(["자산", "모델", "관리부서", "사유"], pageOf(view, rows, 30).map(({ asset: a, reasons }) => h`<tr><td><a href="#/asset/${encodeURIComponent(a.code)}">${a.name || a.code}</a><br><span class="quiet">${a.code}</span></td><td>${a.model_name || "-"}<br><span class="quiet">${a.manufacturer}</span></td><td>${a.managing_department || "-"}<br><span class="quiet">${a.location}</span></td><td>${reasons.map((x) => h`${x.text}<br>`)}</td></tr>`)) : empty("조건에 맞는 자산이 없습니다.")}${nav}`;
 }
 
-const removalScreen = (view) => targetScreen("removal", view, "해지 대상", "유상 보수정비 자산 중 EOS가 지났거나, 내용연수가 지났거나 3개월(90일) 안에 끝나는 자산입니다. EOS 정보가 없는 모델은 내용연수만 봅니다.");
+function removalScreen(view) {
+  const skipped = removalTargets(true).length;
+  return targetScreen("removal", view, "해지 대상", "유상 보수정비 자산 중 EOS가 지났거나, 내용연수가 지났거나 3개월(90일) 안에 끝나는 자산입니다. EOS 정보가 없는 자산은 뺍니다.",
+    skipped > 0 && h`<p class="message warning">내용연수는 해당하지만 EOS 정보가 없어 뺀 자산이 ${comma(skipped)}건 있습니다. ITAM관리자가 EOS/EOSL을 등록하면 목록에 나옵니다.</p>`);
+}
 
 const requestTable = (rows, action) => table(["신규 자산", "모델", "관리부서", "무상 종료", "상태"], rows.map((q) => {
   const status = requestStatus(q), open = action && (status === "wait" || status === "rejected");
