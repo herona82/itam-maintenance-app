@@ -73,6 +73,7 @@ const TABLES = {
   contract_costs: { title: "통합보수정비 금액", key: "money", columns: ["contract", "line", "first_month", "months", "acquisition_amount"] },
   useful_life: { title: "내용연수", key: "common", columns: ["middle", "minor", "years", "note"] },
   lifecycle: { title: "EOS/EOSL", key: "common", columns: ["product", "manufacturer", "model_name", "eos_on", "eosl_on", "source_url", "evidence", "method", "confirmed_on"] },
+  // 쓰지 않는다. 예전에 올린 파일을 읽을 수 있게 남겨 둔다.
   aliases: { title: "모델명 연결", key: "common", columns: ["from", "to", "from_name", "to_name", "confirmed_on"] },
   decisions: { title: "검토 결과", key: "common", columns: ["id", "recommendation", "biz", "itam", "memo", "opinion", "updated_on"] },
   requests: { title: "신규 자산 등록", key: "common", columns: ["id", "status", "reason", "created_on", "updated_at", "code", "name", "category_major", "category_middle", "category_minor", "manufacturer", "model_name", "serial_number", "acquired_on", "maintenance_start", "maintenance_end", "managing_department", "manager", "location", "service", "note"] },

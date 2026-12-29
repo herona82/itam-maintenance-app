@@ -93,13 +93,12 @@ function homeScreen() {
   const { counts } = analysis();
   const done = eosProducts(), known = new Set(DB.lifecycle.map((l) => l.product)), covered = done.filter((p) => known.has(p.key)).length;
   const work = [
-    ["자료 대사와 추천", "규칙 + LLM", "자산내역, 기준파일, 내역서를 비교해 편입·해지·변경을 근거와 함께 추천", "추천을 확인하고 결정", "reconcile"],
+    ["자료 대사와 추천", "규칙 + LLM", "자산내역, 기준파일, 내역서를 비교해 편입·해지를 근거와 함께 추천", "추천을 확인하고 결정", "reconcile"],
     ["EOS/EOSL 조사", "AI Agent", "제조사 자료를 스스로 검색해 날짜, 근거 문장, 출처를 제안", "출처를 열어 확인하고 반영", "eos"],
-    ["모델명 짝 찾기", "LLM", "내역서와 자산내역에 다르게 적힌 같은 모델을 찾아 제안", "맞는 짝만 승인", "reconcile"],
     ["추천 검토 의견", "LLM", "추천의 근거를 다시 읽고 우선순위와 의견을 작성", "의견을 참고해 결정", "reconcile"],
   ];
   return h`<h1>무엇을 결정할까요?</h1><p class="lead">사용 중 자산과 계약을 비교한 결과입니다. 기준일 ${analysis().now}</p>
-  ${todoPart()}<div class="tabs">${["ADD", "REMOVE", "CHANGE", "CHECK"].map((k) => h`<button data-do="open-rec" data-rec="${k}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
+  ${todoPart()}<div class="tabs">${["ADD", "REMOVE", "CHECK", "LONG"].map((k) => h`<button data-do="open-rec" data-rec="${k}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
   ${needFiles()}
   <h2>AI가 돕는 업무</h2><p class="quiet">AI가 찾고 정리해 제안하면, 사람이 확인하고 결정합니다.</p>
   ${table(["기능", "AI가 하는 일", "사람이 하는 일"], work.filter((w) => isItam() || w[4] === "reconcile").map((w) => h`<tr><th scope="row"><a href="#/${w[4]}">${w[0]}</a> ${chip(w[1], "ai")}</th><td>${w[2]}</td><td>${w[3]}</td></tr>`))}
@@ -112,7 +111,7 @@ let cached = null;
 function analysis() {
   if (cached) return cached;
   cached = reconcile();
-  cached.counts = { ADD: 0, REMOVE: 0, CHANGE: 0, CHECK: 0, LONG: 0, KEEP: 0, NONE: 0 };
+  cached.counts = { ADD: 0, REMOVE: 0, CHECK: 0, LONG: 0, KEEP: 0, NONE: 0 };
   for (const r of cached.results) cached.counts[r.recommendation] += 1;
   cached.byId = new Map(cached.results.map((r) => [r.id, r]));
   return cached;
@@ -159,16 +158,16 @@ function reconcileScreen(view) {
   const { counts, results, now } = analysis(), inRec = results.filter((r) => r.recommendation === view.rec);
   const reasons = new Map(), depts = new Set();
   for (const r of inRec) { for (const x of r.reasons) reasons.set(x.code, (reasons.get(x.code) || 0) + 1); depts.add(r.asset.managing_department); }
-  const rows = filteredResults(view), nav = pager(view, rows.length, 30), unmatched = isItam() ? modelRequest(results).length : 0;
+  const rows = filteredResults(view), nav = pager(view, rows.length, 30);
   return h`<h1>대사·추천 ${chip("규칙 + LLM", "ai")}</h1><p class="lead">판정은 정해진 규칙으로 계산합니다. 기준일 ${now}</p>${needFiles()}
   <div class="tabs">${Object.keys(REC).map((k) => h`<button data-do="rec" data-rec="${k}" aria-pressed="${k === view.rec}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
-  ${view.rec === "LONG" && h`<p class="message">사용 중이지만 무상보증이 끝난 지 1년이 넘었고 이번 내역서에 없는 자산입니다. 편입할 자산이 있으면 자산을 눌러 검토 결과에 남기세요.</p>`}${view.rec === "CHECK" && inRec.length > 0 && checkPart(view, inRec)}
+  ${view.rec === "LONG" && h`<p class="message">사용 중이지만 무상보증이나 계약이 이미 끝났고 지금 계약에 없는 자산입니다. 편입 추천에는 넣지 않습니다. 사유에서 1년 이내와 1년 넘음을 나눠 볼 수 있습니다.</p>`}${view.rec === "CHECK" && inRec.length > 0 && checkPart(view, inRec)}
   <form class="filters" data-form="filter"><label>검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델"></label>
   <label>사유<select name="reason" data-change="filter">${options([["", "전체"], ...[...reasons].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${REASON[k]} (${comma(n)})`])], view.reason || "")}</select></label>
   <label>관리부서<select name="dept" data-change="filter">${options([["", "전체"], ...[...depts].filter(Boolean).sort().map((d) => [d, d])], view.dept || "")}</select></label>
   <div class="actions"><button class="button">찾기</button></div></form>
   <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-rec"${!rows.length && new Safe(" disabled")}>${view.rec === "CHECK" ? "확인 요청 엑셀로 저장" : "엑셀로 저장"}</button>
-  ${isItam() && h`<button class="button" data-do="ai-review"${!rows.length && new Safe(" disabled")}>이 쪽을 AI로 검토</button>`}${unmatched > 0 && h`<button class="button" data-do="ai-model">AI로 모델명 짝 찾기 (${unmatched})</button>`}</div>
+  ${isItam() && h`<button class="button" data-do="ai-review"${!rows.length && new Safe(" disabled")}>이 쪽을 AI로 검토</button>`}</div>
   ${rows.length ? assetTable(view, [["추천 근거"], ["검토"]], pageOf(view, rows, 30).map((r) => {
     const s = r.asset, d = decisionOf(r);
     return h`<tr>${assetCells(s, h`<button class="link" data-do="open-result" data-id="${r.id}">${assetLabel(s)}</button>`)}
@@ -180,7 +179,7 @@ function reconcileScreen(view) {
 function resultScreen(id) {
   const r = analysis().byId.get(id);
   if (!r) return h`<h1>결과를 찾을 수 없습니다</h1><p>자료가 바뀌어 다시 계산됐습니다.</p><a class="button" href="#/reconcile">목록으로</a>`;
-  const s = r.asset, d = decisionOf(r) || {}, [label, tone] = REC[r.recommendation], con = r.diffs[0]?.row || r.contracts.find((c) => c.state !== "closed") || r.contracts[0], base = con && DB.basis.find((b) => b.number === con.number);
+  const s = r.asset, d = decisionOf(r) || {}, [label, tone] = REC[r.recommendation], con = r.contracts.find((c) => c.state !== "closed") || r.contracts[0], base = con && DB.basis.find((b) => b.number === con.number);
   const life = usefulLifeOf(s), eol = DB.lifecycle.find((l) => l.product === productKey(s.manufacturer, s.model_name));
   const compareRow = (title, a, b, c) => h`<tr><th scope="row">${title}</th><td>${a || "-"}</td><td>${b || "-"}</td><td>${c || "-"}</td></tr>`;
   return h`<p><a href="#/reconcile">← 대사·추천 목록</a></p><h1>${s.name || s.model_name || "이름 없음"} ${chip(label, tone)} ${r.replace && chip("교체 검토", "hot")}</h1><p class="lead">${s.code || "자산코드 없음"} · ${s.manufacturer} ${s.model_name}</p>
@@ -190,7 +189,6 @@ function resultScreen(id) {
     compareRow("상태", s.asset_status, base?.status, con && `${con.contract} · ${LINK_STATE[con.state][0]} (${con.start_on || "?"} ~ ${con.end_on || "?"})`),
     compareRow("관리번호", "", base?.number, con?.number), compareRow("시리얼번호", s.serial_number, "", con?.serial_number), compareRow("모델명", s.model_name, "", con?.model_name),
     compareRow("관리부서", s.managing_department, base?.department, ""), compareRow("위치", s.location, "", con?.center)])}
-  ${r.diffs.length > 0 && h`<p class="message warning"><strong>다른 값</strong><br>${r.diffs.map((x) => h`${x.row.number} ${x.label}: 자산내역 ${s[x.key]} / 내역서 ${x.row[x.key]}<br>`)}</p>`}
   <h2>수명 단계</h2><dl class="values"><div><dt>보수유지</dt><dd>${s.maintenance_status || "-"} · 종료 ${s.maintenance_end || "-"}</dd></div><div><dt>EOS / EOSL</dt><dd>${eol?.eos_on || "-"} / ${eol?.eosl_on || "-"}</dd></div><div><dt>내용연수</dt><dd>${life ? `${life.years}년 · ${life.end}까지` : "기준 없음"}</dd></div><div><dt>취득일</dt><dd>${s.acquired_on || "-"}</dd></div></dl><p><a href="#/asset/${encodeURIComponent(s.code)}">자산 전체 정보 보기</a></p>
   <h2>검토 결과</h2><form class="stack" data-form="decision" data-id="${r.id}"><label>${isItam() ? "ITAM관리자 결정" : "현업 의견"}<select name="value">${options(DECISIONS[Session.role], d[Session.role] || "")}</select></label>
   ${isItam() && d.biz && h`<p>현업 의견: ${DECISIONS.biz.find((x) => x[0] === d.biz)[1]}</p>`}<label>메모<textarea name="memo" rows="2">${d.memo || ""}</textarea></label><button class="button primary">저장</button></form>`;
@@ -296,11 +294,10 @@ function aiReview({ task, items, rows, back }, t) {
     eos: (row, { keep }) => [h`${keep.model_name}<br><span class="quiet">${keep.manufacturer} · ${comma(keep.count)}대</span>`,
       h`EOS <strong>${row.eos_on || "찾지 못함"}</strong><br>EOSL <strong>${row.eosl_on || "찾지 못함"}</strong>`,
       h`${row.evidence && h`<q>${row.evidence}</q><br>`}${row.note}<br>${isWebAddress(row.source_url) && h`<a href="${row.source_url}" target="_blank" rel="noopener noreferrer">${row.source_url}</a>`} ${row.official === true || !row.source_url ? "" : chip("공식 자료 아님", "wait")}`, Boolean(row.eos_on || row.eosl_on)],
-    model: (row, { keep, send }) => { const c = keep.near[send.candidates.findIndex((x) => x.id === row.match)]; return [h`${keep.row.model_name}<br><span class="quiet">${keep.row.manufacturer}</span>`, c ? h`<strong>${c.model_name}</strong><br><span class="quiet">${c.manufacturer}</span>` : "짝 없음", row.reason, Boolean(c)]; },
     review: (row, { keep }) => [h`${keep.asset.name}<br><span class="quiet">${REC[keep.recommendation][0]}</span>`, chip(row.priority, row.priority === "높음" ? "hot" : ""), row.opinion, true],
   }[task];
-  const heads = { eos: ["", "모델", "AI 제안", "근거와 출처"], model: ["", "내역서의 이름", "자산내역의 모델", "이유"], review: ["", "자산", "우선순위", "의견"] }[task];
-  const note = { eos: "출처를 열어 날짜와 모델이 맞는지 확인한 것만 고르세요. AI는 틀릴 수 있습니다.", model: "같은 모델이 맞는 것만 고르세요. 고르면 다음 대사부터 자동으로 이어집니다.", review: "참고 의견입니다. 추천과 결정은 바뀌지 않습니다." }[task];
+  const heads = { eos: ["", "모델", "AI 제안", "근거와 출처"], review: ["", "자산", "우선순위", "의견"] }[task];
+  const note = { eos: "출처를 열어 날짜와 모델이 맞는지 확인한 것만 고르세요. AI는 틀릴 수 있습니다.", review: "참고 의견입니다. 추천과 결정은 바뀌지 않습니다." }[task];
   return h`<h1>${t.title}: AI 답변 확인</h1><p class="message warning">${note}</p><form data-form="ai-apply">${table(heads, rows.map((row, i) => { const [a, b, c, usable] = line(row, items[i]); return h`<tr><td><input type="checkbox" name="pick" value="${i}" aria-label="${row.id} 반영"${!usable && new Safe(" disabled")}${task === "review" && new Safe(" checked")}></td><td>${a}</td><td class="nowrap">${b}</td><td>${c}</td></tr>`; }))}
   <div class="toolbar"><button class="button primary">고른 것만 반영</button><a class="button" href="#/${back}">반영하지 않고 닫기</a></div></form>`;
 }
@@ -317,13 +314,13 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["추천 기준 변경", "편입은 무상보증이 3개월(90일) 안에 끝날 자산만 추천합니다. 기준파일에서 관리번호와 자산번호가 이어지면 다른 값이 달라도 같은 자산으로 봅니다."],
   ["취득일 기간 조회", "자산 현황에서 취득일 시작과 끝을 정해 찾습니다. 한쪽만 정해도 됩니다."],
   ["목록 정렬", "자산 목록의 컬럼 제목을 누르면 오름차순, 내림차순, 원래 순서로 바뀝니다."],
   ["자산 목록을 간결하게", "자산명 칸에는 모델명과 제조사만 보입니다. 원래 자산명과 자산코드는 눌러서 여는 상세 화면에 있습니다."],
   ["역할별 메뉴와 자산 목록", "현업자산관리자에게는 필요한 메뉴만 보입니다. 자산 목록은 취득일, 자산명, 대·중·소분류, 단위업무, 사용부서부터 보여 줍니다."],
   ["대상 아님 기준 추가", "보수유지가 '없음'이거나 보증이 100년 가까이 남은 자산은 대상 아님으로 봅니다. 사유를 골라 따로 볼 수 있습니다."],
   ["확인 필요 정리", "확인 필요를 원인과 부서별로 나누고 할 일을 보여 줍니다. 부서에 보낼 확인 요청 엑셀을 저장합니다."],
-  ["장기 미계약 분리", "무상보증이 끝난 지 1년이 넘었고 계약에 없는 자산을 편입 추천에서 빼고 따로 모읍니다."],
   ["운영현황을 기준파일로 통합", "운영현황 파일을 따로 올리지 않습니다. 대사는 자산내역, 기준파일, 내역서로 합니다."],
   ["엑셀을 모두 고른 뒤 GitHub에 올리기", "자산내역, 기준파일, 내역서를 나눠서 골라도 됩니다. 연결과 금액 합계를 검사하고, 세 자료가 준비된 뒤 버튼을 눌러야 올립니다."],
   ["통합보수정비 현황", "기준파일과 계약별 내역서로 자산의 계약 여부를 확인하고, ITAM 이외 자산과 확인할 항목을 따로 보여 줍니다."],
@@ -334,8 +331,8 @@ const UPDATES = [
   ["사용 안내", "PC, 아이패드, 토큰, 비밀번호 안내를 앱에서 봅니다."],
   ["GitHub 연결 안내", "연결하지 않았으면 모든 화면 위에 알립니다."],
   ["아이패드", "앱 주소로 열고, 홈 화면에 추가해 앱처럼 씁니다."],
-  ["AI가 돕는 업무", "EOS/EOSL 조사, 모델명 짝 찾기, 추천 검토 의견을 추가 요금 없이 씁니다."],
-  ["대사·추천", "자산내역, 기준파일, 내역서를 비교해 편입, 해지, 변경을 추천합니다."],
+  ["AI가 돕는 업무", "EOS/EOSL 조사와 추천 검토 의견을 추가 요금 없이 씁니다."],
+  ["대사·추천", "자산내역, 기준파일, 내역서를 비교해 편입, 해지를 추천합니다."],
 ];
 const guideScreen = () => h`<h1>사용 안내</h1><p class="lead">필요한 항목을 눌러 펼치세요.</p>
   ${fold("PC에서 쓰기", h`<ol><li>저장소 폴더에서 <strong>git pull</strong>을 실행해 새 버전을 받습니다.</li><li>app 폴더의 index.html을 Chrome이나 Edge로 엽니다. 이미 열려 있으면 새로고침합니다.</li><li>포탈 비밀번호를 넣습니다. 위쪽에 <strong>GitHub와 같음</strong>이 보이면 최신 자료입니다.</li></ol><p>PC에서도 ${link(APP_URL, "앱 주소")}로 열 수 있고, 그때는 git pull이 필요 없습니다. 저장 공간이 달라서 처음 한 번은 저장소와 토큰을 넣어 다시 연결합니다.</p>`, true)}

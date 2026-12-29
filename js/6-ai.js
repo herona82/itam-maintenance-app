@@ -25,25 +25,6 @@ ${JSON.stringify(items, null, 1)}
       if ((row.eos_on || row.eosl_on) && !isWebAddress(row.source_url)) throw new AnswerError(`${row.id}에 출처 주소가 없습니다.`);
     },
   },
-  model: {
-    title: "모델명 짝 찾기", kind: "LLM", sends: "제조사, 모델명", limit: 30,
-    guide: "표기가 다른 같은 모델을 찾는 작업입니다. 웹 검색은 없어도 됩니다.",
-    prompt: (items) => `당신은 IT 장비 모델명을 정리하는 담당자입니다. 각 항목의 이름이 candidates 중 어느 것과 같은 장비 모델인지 고르세요.
-
-규칙
-- 대소문자, 띄어쓰기, 한글·영문 표기, 시리즈 이름의 생략 차이는 같은 모델로 봅니다.
-- 포트 수, 용량, 세대처럼 다른 제품임을 뜻하는 차이가 있으면 다른 모델입니다.
-- 확실하지 않으면 match를 null로 두세요.
-
-항목
-${JSON.stringify(items, null, 1)}
-
-아래 형식의 JSON 배열만 코드 블록 하나로 답하세요. 모든 id를 포함하세요.
-[{"id":"M1","match":"C1 또는 null","reason":"한국어로 짧은 이유"}]`,
-    check(row, item) {
-      if (row.match != null && !item.candidates.some((c) => c.id === row.match)) throw new AnswerError(`${row.id}의 답이 후보에 없습니다.`);
-    },
-  },
   review: {
     title: "추천 검토 의견", kind: "LLM", sends: "제조사, 모델명, 추천 종류, 판단 사유, 보증·EOSL·내용연수 날짜", limit: 20,
     guide: "규칙으로 나온 추천을 AI가 한 번 더 검토해 의견을 씁니다. 추천 자체는 바뀌지 않습니다.",
@@ -103,28 +84,6 @@ function eosProducts() {
 }
 
 const eosRequest = (products) => products.map((p, i) => ({ send: { id: `M${i + 1}`, 제조사: p.manufacturer, 모델명: p.model_name }, keep: p }));
-
-// 내역서와 자산내역에 다르게 적힌 모델명을 모은다. 후보는 그 내역서 항목과 이어진 자산의 모델이다.
-function modelRequest(results) {
-  const names = new Map();
-  for (const { asset, diffs } of results) {
-    for (const { key, row } of diffs) {
-      const from = key === "model_name" && productKey(row.manufacturer, row.model_name), to = productKey(asset.manufacturer, asset.model_name);
-      if (!from || !to) continue;
-      if (!names.has(from)) names.set(from, { row, near: new Map() });
-      const { near } = names.get(from), p = near.get(to) || { key: to, manufacturer: asset.manufacturer, model_name: asset.model_name, count: 0 };
-      p.count += 1;
-      near.set(to, p);
-    }
-  }
-  return [...names].slice(0, AI_TASKS.model.limit).map(([key, { row, near }], i) => {
-    const list = [...near.values()].sort((a, b) => b.count - a.count).slice(0, 8);
-    return {
-      send: { id: `M${i + 1}`, 제조사: row.manufacturer, 모델명: row.model_name, candidates: list.map((p, n) => ({ id: `C${n + 1}`, 제조사: p.manufacturer, 모델명: p.model_name })) },
-      keep: { key, row, near: list },
-    };
-  });
-}
 
 // 계약명, 위치, 시리얼번호, 부서, 이름, 금액은 넣지 않는다.
 function reviewRequest(results) {

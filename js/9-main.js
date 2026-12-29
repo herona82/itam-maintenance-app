@@ -111,9 +111,9 @@ const ACTIONS = {
       }).sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2])),
       [["관리부서", "합계", ...codes.map((c) => REASON[c])], ...depts.map((d) => [d.name, d.total, ...codes.map((c) => d.map.get(c) || 0)]), ["합계", rows.length, ...causes.map((c) => c[1])]]);
     }
-    saveExcel(`대사_${REC[View.reconcile.rec][0]}`, ["추천", "자산코드", "자산명", "제조사", "모델명", "관리부서", "근거", "교체 검토", "다른 값", "현업 의견", "ITAM 결정", "메모", "AI 의견"], rows.map((r) => {
+    saveExcel(`대사_${REC[View.reconcile.rec][0]}`, ["추천", "자산코드", "자산명", "제조사", "모델명", "관리부서", "근거", "교체 검토", "현업 의견", "ITAM 결정", "메모", "AI 의견"], rows.map((r) => {
       const s = r.asset, d = decisionOf(r) || {}, name = (role) => DECISIONS[role].find((x) => x[0] === (d[role] || ""))[1];
-      return [REC[r.recommendation][0], s.code, s.name, s.manufacturer, s.model_name, s.managing_department, r.reasons.map((x) => x.text).join(" "), r.replace ? "예" : "", r.diffs.map((x) => `${x.row.number} ${x.label}: 자산내역 ${s[x.key]} / 내역서 ${x.row[x.key]}`).join("; "), name("biz"), name("itam"), d.memo || "", d.opinion || ""];
+      return [REC[r.recommendation][0], s.code, s.name, s.manufacturer, s.model_name, s.managing_department, r.reasons.map((x) => x.text).join(" "), r.replace ? "예" : "", name("biz"), name("itam"), d.memo || "", d.opinion || ""];
     }));
   },
   "export-assets": () => {
@@ -122,7 +122,6 @@ const ACTIONS = {
     saveExcel("자산현황", [...fields.map((f) => f[1]), "통합보수정비 계약 여부", "통합보수정비 계약"], assetRows(View.assets).map((a) => [...fields.map(([k]) => a[k] ?? money.get(a.code)?.[k] ?? ""), ...contract(a.code)]));
   },
   "ai-review": () => startAi("review", reviewRequest(pageOf(View.reconcile, filteredResults(View.reconcile), 30)), "reconcile"),
-  "ai-model": () => startAi("model", modelRequest(analysis().results), "reconcile"),
   "ai-eos": () => {
     const keys = new Set([...root.querySelectorAll("[name=pick]:checked")].map((i) => i.value));
     if (!keys.size) throw new Error("조사할 모델을 고르세요.");
@@ -237,14 +236,10 @@ const FORMS = {
       if (task === "eos") {
         const dates = Object.fromEntries(["eos_on", "eosl_on"].filter((k) => row[k]).map((k) => [k, row[k]])); // 찾지 못한 날짜로 예전 날짜를 지우지 않는다.
         saveLifecycle(keep, { ...dates, source_url: row.source_url, evidence: String(row.evidence || "").slice(0, 500), method: "AI 조사, 사람 확인" });
-      } else if (task === "model") {
-        const to = keep.near[send.candidates.findIndex((c) => c.id === row.match)];
-        DB.aliases = DB.aliases.filter((a) => a.from !== keep.key);
-        DB.aliases.push({ from: keep.key, to: to.key, from_name: keep.row.model_name, to_name: to.model_name, confirmed_on: today() });
       } else recordDecision(keep, { opinion: `[${row.priority}] ${row.opinion.slice(0, 500)}` });
     }
     View.ai = {};
-    await change([{ eos: "lifecycle", model: "aliases", review: "decisions" }[task]], `AI 제안 반영(${AI_TASKS[task].title}): ${picks.length}건`, `${picks.length}건을 반영했습니다.`);
+    await change([{ eos: "lifecycle", review: "decisions" }[task]], `AI 제안 반영(${AI_TASKS[task].title}): ${picks.length}건`, `${picks.length}건을 반영했습니다.`);
     go(back);
   },
 };
