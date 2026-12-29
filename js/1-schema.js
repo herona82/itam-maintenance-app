@@ -101,6 +101,7 @@ const TABLES = {
   aliases: { title: "모델명 연결", key: "common", columns: ["from", "to", "from_name", "to_name", "confirmed_on"] },
   links: { title: "자산 연결", key: "common", columns: ["source", "row", "code", "confirmed_on"] },
   decisions: { title: "검토 결과", key: "common", columns: ["id", "recommendation", "biz", "itam", "memo", "opinion", "updated_on"] },
+  requests: { title: "신규 자산 등록", key: "common", columns: ["id", "status", "reason", "created_on", "updated_at", "code", "name", "category_major", "category_middle", "category_minor", "manufacturer", "model_name", "serial_number", "acquired_on", "maintenance_start", "maintenance_end", "managing_department", "manager", "location", "service", "note"] },
   history: { title: "작업 이력", key: "common", columns: ["at", "role", "action"] },
 };
 

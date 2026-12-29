@@ -155,3 +155,4 @@ form[data-form="life"] button { white-space: nowrap; }
 .connect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
 details li { margin: 6px 0; }
 main .start { margin: 0 0 18px; padding: 0; }
+.badge { margin-left: 8px; min-width: 24px; padding: 1px 7px; border-radius: 12px; background: #a83a0a; color: #fff; font-size: 13px; font-weight: 700; text-align: center; }

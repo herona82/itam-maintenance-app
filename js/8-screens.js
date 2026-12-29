@@ -16,7 +16,7 @@ const table = (heads, rows) => h`<div class="table-wrap"><table><thead><tr>${hea
 const empty = (text) => h`<p class="notice">${text}</p>`;
 
 const MENU = [
-  ["업무", [["home", "홈"], ["reconcile", "대사·추천"], ["assets", "자산 현황"]]],
+  ["업무", [["home", "홈"], ["removal", "해지 대상", "biz"], ["addition", "추가 대상", "biz"], ["requests", "신규 자산 승인", "itam"], ["reconcile", "대사·추천"], ["assets", "자산 현황"]]],
   ["기준 자료", [["eos", "EOS/EOSL"], ["life", "내용연수"], ["import", "엑셀 불러오기", "itam"]]],
   ["관리", [["history", "작업 이력"], ["settings", "설정"], ["guide", "사용 안내"]]],
 ];
@@ -58,7 +58,7 @@ function frame(route, body) {
   const dirty = dirtyTables().length;
   const state = !isConnected() ? "GitHub 연결 필요" : dirty ? "GitHub에 올리지 않은 변경 있음" : Session.note ? "GitHub 연결 안 됨" : "GitHub와 같음";
   return h`<header class="top"><a class="brand" href="#/home">IT자산 통합보수정비</a><div class="who"><span class="state">${state}</span>${isConnected() && h`<button class="button" data-do="sync">동기화</button>`}<span>${ROLE[Session.role]}</span><button class="button" data-do="lock">로그아웃</button></div></header>
-  <div class="body"><nav class="menu" aria-label="주 메뉴">${menuOf(Session.role).map(([group, items]) => h`<p class="group">${group}</p>${items.filter((i) => !i[2] || i[2] === Session.role).map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}</a>`)}`)}</nav>
+  <div class="body"><nav class="menu" aria-label="주 메뉴">${menuOf(Session.role).map(([group, items]) => h`<p class="group">${group}</p>${items.filter((i) => !i[2] || i[2] === Session.role).map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}${key === "requests" && waitingRequests().length > 0 && h` <span class="badge" aria-label="승인 대기">${waitingRequests().length}</span>`}</a>`)}`)}</nav>
   <main>${!isConnected() && route !== "settings" && h`<div class="message warning connect"><span><strong>자료가 이 기기에만 있습니다.</strong> GitHub에 연결해야 다른 PC와 아이패드에서 볼 수 있습니다.</span><a class="button primary" href="#/settings">GitHub에 연결하기</a></div>`}${Session.note && h`<p class="message warning">${Session.note} 이 기기에는 저장돼 있습니다.</p>`}${body}</main></div>`;
 }
 
@@ -76,7 +76,7 @@ function homeScreen() {
     ["추천 검토 의견", "LLM", "추천의 근거를 다시 읽고 우선순위와 의견을 작성", "의견을 참고해 결정", "reconcile"],
   ];
   return h`<h1>무엇을 결정할까요?</h1><p class="lead">사용 중 자산과 계약을 비교한 결과입니다. 기준일 ${analysis().now}</p>
-  <div class="tabs">${["ADD", "REMOVE", "CHANGE", "CHECK"].map((k) => h`<button data-do="open-rec" data-rec="${k}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
+  ${todoPart()}<div class="tabs">${["ADD", "REMOVE", "CHANGE", "CHECK"].map((k) => h`<button data-do="open-rec" data-rec="${k}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
   ${missingSources()}
   <h2>AI가 돕는 업무</h2><p class="quiet">AI가 찾고 정리해 제안하면, 사람이 확인하고 결정합니다.</p>
   ${table(["기능", "AI가 하는 일", "사람이 하는 일"], work.filter((w) => isItam() || w[4] === "reconcile").map((w) => h`<tr><th scope="row"><a href="#/${w[4]}">${w[0]}</a> ${chip(w[1], "ai")}</th><td>${w[2]}</td><td>${w[3]}</td></tr>`))}
@@ -306,6 +306,8 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
   ["비밀번호 변경", "ITAM관리자가 설정에서 두 역할의 비밀번호를 바꿉니다."],
+  ["해지 대상, 추가 대상", "현업이 EOS와 내용연수, 무상 종료일로 대상을 보고 엑셀로 저장합니다."],
+  ["신규 자산 등록과 승인", "현업이 등록하고 ITAM관리자가 승인하면 자산 현황에 들어갑니다."],
   ["첫 화면", "PC와 아이패드 모두 GitHub의 자료에 바로 연결합니다."],
   ["사용 안내", "PC, 아이패드, 토큰, 비밀번호 안내를 앱에서 봅니다."],
   ["GitHub 연결 안내", "연결하지 않았으면 모든 화면 위에 알립니다."],

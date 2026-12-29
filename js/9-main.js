@@ -5,8 +5,9 @@ const root = document.getElementById("app");
 const SCREENS = {
   home: homeScreen, reconcile: reconcileScreen, result: (_, id) => resultScreen(id), assets: assetsScreen, asset: (_, code) => assetScreen(code),
   eos: eosScreen, "eos-edit": (_, key) => eosEditScreen(key), life: lifeScreen, import: importScreen, ai: aiScreen, history: historyScreen, settings: settingsScreen, guide: guideScreen,
+  removal: removalScreen, addition: additionScreen, requests: requestsScreen, register: (_, id) => registerScreen(id),
 };
-const MENU_OF = { result: "reconcile", asset: "assets", "eos-edit": "eos", ai: "" };
+const MENU_OF = { result: "reconcile", asset: "assets", "eos-edit": "eos", ai: "", get register() { return isItam() ? "requests" : "addition"; } };
 
 function location_() {
   const [, name = "home", ...rest] = window.location.hash.split("/");
@@ -79,6 +80,15 @@ const ACTIONS = {
   sync: () => runSync(),
   page: ({ step }) => { viewOf(location_().name).page += Number(step); draw(); },
   rec: ({ rec }) => { View.reconcile = { rec }; draw(true); },
+  open: ({ to }) => go(to),
+  "export-targets": ({ name }) => saveExcel(name === "removal" ? "해지대상" : "추가대상", ["자산코드", "자산명", "제조사", "모델명", "시리얼번호", "관리부서", "관리자", "위치", "취득일", "사유"],
+    filteredTargets(name).map(({ asset: a, reasons }) => [a.code, a.name, a.manufacturer, a.model_name, a.serial_number, a.managing_department, a.manager, a.location, a.acquired_on, reasons.map((x) => x.text).join(", ")])),
+  async "cancel-request"({ id }) {
+    if (!confirm("이 등록을 취소할까요?")) return;
+    const { name } = saveRequest(id, { status: "cancelled" });
+    await change(["requests"], `신규 자산 등록 취소: ${name}`, "등록을 취소했습니다.");
+    go("addition");
+  },
   "open-rec": ({ rec }) => { View.reconcile = { rec }; go("reconcile"); },
   "open-result": ({ id }) => go("result/" + encodeURIComponent(id)),
   "export-rec": () => {
@@ -158,6 +168,25 @@ const FORMS = {
     recordDecision(r, { [Session.role]: data.value, memo: data.memo.trim() });
     await change(["decisions"], `검토 결과 저장: ${subject(r).code || "자산코드 없음"} ${REC[r.recommendation][0]}`, "저장했습니다.");
     draw(true);
+  },
+  async register(data, form) {
+    const { name } = saveRequest(form.dataset.id, { ...readRequest(data, form.dataset.id), status: "wait", reason: "" });
+    await change(["requests"], `신규 자산 등록: ${name}`, "등록했습니다. ITAM관리자의 승인을 기다립니다.");
+    go("addition");
+  },
+  async approve(data, form) {
+    if (!isItam()) throw new Error("ITAM관리자만 승인할 수 있습니다.");
+    const row = saveRequest(form.dataset.id, { ...readRequest(data, form.dataset.id, true), status: "approved", reason: "" });
+    DB.assets.push(assetFromRequest(row));
+    await change(["assets", "requests"], `신규 자산 승인: ${row.name} (${row.code})`, "승인하고 자산 현황에 넣었습니다.");
+    go("requests");
+  },
+  async reject(data, form) {
+    if (!isItam()) throw new Error("ITAM관리자만 반려할 수 있습니다.");
+    if (!data.reason.trim()) throw new Error("반려 사유를 입력하세요.");
+    const { name } = saveRequest(form.dataset.id, { status: "rejected", reason: data.reason.trim() });
+    await change(["requests"], `신규 자산 반려: ${name}`, "반려했습니다.");
+    go("requests");
   },
   async "eos-edit"(data, form) {
     if (!data.eos_on && !data.eosl_on) throw new Error("EOS와 EOSL 중 하나는 입력하세요.");

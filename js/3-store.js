@@ -88,6 +88,20 @@ async function commitFiles(remote, contents, message) {
 }
 
 // ── 표 읽고 쓰기 ──
+// 두 기기에서 함께 바꿔도 묻지 않고 줄 단위로 합치는 표.
+const MERGE = {
+  history(remote, mine) {
+    const seen = new Set(remote.map((r) => r.at + r.action));
+    return [...remote, ...mine.filter((r) => !seen.has(r.at + r.action))].sort((a, b) => a.at.localeCompare(b.at));
+  },
+  // 같은 등록이면 나중에 바꾼 것을 남긴다. 승인은 자산을 이미 만들었으므로 다른 변경보다 앞선다.
+  requests(remote, mine) {
+    const rows = new Map(remote.map((r) => [r.id, r])), rank = (r) => (r.status === "approved" ? "1" : "0") + r.updated_at;
+    for (const r of mine) if (!rows.has(r.id) || rank(r) > rank(rows.get(r.id))) rows.set(r.id, r);
+    return [...rows.values()];
+  },
+};
+
 const tablePath = (name) => `${DB_FOLDER}${name}.enc`;
 const readableTables = () => Object.keys(TABLES).filter((name) => Session.keys[TABLES[name].key]);
 
@@ -136,22 +150,20 @@ async function sync(prefer) {
     }
   }
   const changed = readableTables().filter((n) => remote.files[tablePath(n)] && remote.files[tablePath(n)] !== Session.files[n]?.sha);
-  // 작업 이력은 고르지 않고 양쪽을 합친다.
-  const clash = changed.filter((n) => n !== "history" && Session.files[n]?.dirty);
+  const clash = changed.filter((n) => !MERGE[n] && Session.files[n]?.dirty);
   if (clash.length && !prefer) throw new Conflict(clash);
   const pulled = [];
   for (const name of changed) {
     const sha = remote.files[tablePath(name)], dirty = Session.files[name]?.dirty;
-    if (dirty && name !== "history" && prefer === "local") {
+    if (dirty && !MERGE[name] && prefer === "local") {
       Session.files[name].sha = sha;
       continue;
     }
     let bytes = await github(`git/blobs/${sha}`, { raw: true });
     let rows = await unpackTable(name, bytes, Session.keys);
-    const merge = dirty && name === "history";
+    const merge = Boolean(dirty && MERGE[name]);
     if (merge) {
-      const seen = new Set(rows.map((r) => r.at + r.action));
-      rows = [...rows, ...DB.history.filter((r) => !seen.has(r.at + r.action))].sort((a, b) => a.at.localeCompare(b.at));
+      rows = MERGE[name](rows, DB[name]);
       bytes = await packTable(name, rows, Session.keys);
     }
     DB[name] = rows;
