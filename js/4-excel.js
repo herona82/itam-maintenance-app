@@ -122,49 +122,6 @@ function applyAssets(parsed, compared) {
   DB.amounts = [...parsed.amounts, ...DB.amounts.filter((a) => kept.has(a.code))];
 }
 
-// ── 운영현황: 양식이 달라도 제목을 연결해 읽는다 ──
-function guessColumns(kind, header) {
-  const names = header.map((h) => cleanHeader(h).toLowerCase()), used = new Set(), mapping = {};
-  for (const exact of [true, false]) {
-    for (const [key, , , words] of SOURCE_FIELDS[kind]) {
-      if (mapping[key] !== undefined) continue;
-      for (const word of words.map((w) => w.toLowerCase())) {
-        const index = names.findIndex((n, i) => n && !used.has(i) && (exact ? n === word : word.length > 1 && n.includes(word)));
-        if (index >= 0) { mapping[key] = index; used.add(index); break; }
-      }
-    }
-  }
-  return mapping;
-}
-
-function findHeaderRow(kind, rows) {
-  let best = 0, score = -1;
-  rows.slice(0, 15).forEach((row, index) => {
-    const found = Object.keys(guessColumns(kind, row)).length;
-    if (found > score) { score = found; best = index; }
-  });
-  return best;
-}
-
-function readSource(kind, book, headerRow, mapping) {
-  const result = [], problems = [];
-  book.rows.forEach((cells, index) => {
-    if (index <= headerRow) return;
-    const row = { line: index + 1 };
-    for (const [key, label, type] of SOURCE_FIELDS[kind]) {
-      const raw = mapping[key] === undefined ? "" : cells[mapping[key]];
-      if (type === "d") {
-        const [value, problem] = toDate(raw, book.date1904);
-        row[key] = value;
-        if (problem) problems.push(`${index + 1}행 ${label}: ${problem}`);
-      } else row[key] = toText(raw);
-    }
-    if (row.code || row.serial_number || row.model_name) result.push(row);
-  });
-  if (!result.length) throw new ExcelError("읽을 수 있는 행이 없습니다. 제목 행과 항목 연결을 확인하세요.");
-  return { rows: result, problems };
-}
-
 function saveExcel(name, header, rows) {
   const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
   sheet["!cols"] = header.map((h) => ({ wch: Math.max(12, h.length * 2) }));

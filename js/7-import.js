@@ -23,7 +23,7 @@ function readOne(name, buffer) {
   try {
     const book = openBook(buffer);
     kind = kindOf(book);
-    if (!kind) throw new ExcelError("어떤 자료인지 알 수 없습니다. 제목 줄을 확인하세요. 운영현황은 아래 칸에서 따로 올립니다.");
+    if (!kind) throw new ExcelError("어떤 자료인지 알 수 없습니다. 제목 줄을 확인하세요.");
     if (kind === "assets") { const parsed = readAssets(book); return { name, kind, key: kind, title: FILE_KIND[kind], count: parsed.assets.length, data: { name, parsed } }; }
     if (kind === "basis") { const read = readBasis(book); return { name, kind, key: kind, title: FILE_KIND[kind], count: read.rows.length, data: { name, ...read } }; }
     const read = readContract(book, name);
@@ -176,18 +176,16 @@ async function verifySaved(names) {
 // ── 화면 ──
 function importScreen(view) {
   if (!isItam()) return empty("ITAM관리자만 쓸 수 있습니다.");
-  if (view.source) return sourcePreview(view.source);
   if (view.saved) return savedScreen(view.saved);
   const { plan } = view, missing = missingParts(plan);
-  const note = { assets: "54개 항목이 모두 있어야 합니다.", basis: "관리번호와 자산번호를 잇습니다. 새로 올리면 전체를 바꿉니다.", contract: `파일 이름은 '2026년_통신장비.xlsx'처럼 계약년도와 계약명이어야 합니다. 같은 계약만 바꿉니다.${contractNames().length ? ` 저장된 계약: ${contractNames().join(", ")}` : ""}` };
+  const note = { assets: "54개 항목이 모두 있어야 합니다.", basis: "IT자산운영현황을 겸합니다. 관리번호와 자산번호를 잇습니다. 새로 올리면 전체를 바꿉니다.", contract: `파일 이름은 '2026년_통신장비.xlsx'처럼 계약년도와 계약명이어야 합니다. 같은 계약만 바꿉니다.${contractNames().length ? ` 저장된 계약: ${contractNames().join(", ")}` : ""}` };
   const state = (p) => (p.files ? h`${chip("준비됨", "go")} ${p.kind === "contract" && `파일 ${p.files}개, `}${comma(p.count)}건` : p.saved ? h`${chip("저장된 자료 사용")} ${comma(p.saved)}건` : chip("파일 필요", "wait"));
   return h`<h1>엑셀 불러오기</h1><p class="lead">파일을 고르면 검사만 합니다. 세 자료가 준비된 뒤 아래 버튼을 눌러야 ${isConnected() ? "GitHub에 올립니다" : "저장합니다"}.</p>
   <h2>1. 파일 고르기</h2>
   <div class="upload"><label><strong>${plan ? "파일 더 고르기" : "파일 고르기"}</strong><br><span class="quiet">한 번에 골라도 되고 나눠서 골라도 됩니다. 종류는 앱이 구분합니다. 엑셀 원본은 올리지 않습니다.</span><br><input type="file" accept=".xls,.xlsx" multiple data-file="all"></label></div>
   ${table(["자료", "상태", "알아둘 점"], partsOf(plan).map((p) => h`<tr><th scope="row">${p.title}</th><td>${state(p)}</td><td>${note[p.kind]}</td></tr>`))}
   <h2>2. ${isConnected() ? "GitHub에 올리기" : "저장하기"}</h2>${uploadBox(plan, missing)}
-  ${plan && planDetails(plan)}
-  <h2>IT자산운영현황</h2><p>양식이 정해져 있지 않아 따로 올리고 제목을 연결합니다. 지금 ${comma(DB.operations.length)}건이 있습니다.</p><div class="upload"><label><strong>운영현황 고르기</strong><br><input type="file" accept=".xls,.xlsx" data-file="operations"></label></div>`;
+  ${plan && planDetails(plan)}`;
 }
 
 function uploadBox(plan, missing) {

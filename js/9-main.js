@@ -95,7 +95,7 @@ const ACTIONS = {
   "export-rec": () => {
     const rows = filteredResults(View.reconcile);
     saveExcel(`대사_${REC[View.reconcile.rec][0]}`, ["추천", "자산코드", "자산명", "제조사", "모델명", "관리부서", "근거", "교체 검토", "다른 값", "현업 의견", "ITAM 결정", "메모", "AI 의견"], rows.map((r) => {
-      const s = subject(r), d = decisionOf(r) || {}, name = (role) => DECISIONS[role].find((x) => x[0] === (d[role] || ""))[1];
+      const s = r.asset, d = decisionOf(r) || {}, name = (role) => DECISIONS[role].find((x) => x[0] === (d[role] || ""))[1];
       return [REC[r.recommendation][0], s.code, s.name, s.manufacturer, s.model_name, s.managing_department, r.reasons.map((x) => x.text).join(" "), r.replace ? "예" : "", r.diffs.map((x) => `${x.source} ${x.label}: ${x.asset} / ${x.other}`).join("; "), name("biz"), name("itam"), d.memo || "", d.opinion || ""];
     }));
   },
@@ -115,13 +115,6 @@ const ACTIONS = {
   "copy-prompt": async () => {
     await navigator.clipboard.writeText(root.querySelector("pre.prompt").textContent);
     toast("복사했습니다. AI 채팅에 붙여넣으세요.");
-  },
-  async link({ id, code }) {
-    const r = analysis().byId.get(id);
-    DB.links = DB.links.filter((l) => !(l.source === r.kind && l.row === rowSignature(r.row)));
-    DB.links.push({ source: r.kind, row: rowSignature(r.row), code, confirmed_on: today() });
-    await change(["links"], `${SOURCE_TITLE[r.kind]} 한 행을 자산과 연결`, "연결하고 다시 계산했습니다.");
-    go("reconcile");
   },
   "life-add": (_, button) => { DB.useful_life = lifeForm(button.form); DB.useful_life.push({ middle: "", minor: "", years: 6, note: "" }); draw(true); },
   "life-remove": ({ index }, button) => { DB.useful_life = lifeForm(button.form).filter((_, i) => i !== Number(index)); draw(true); },
@@ -183,7 +176,7 @@ const FORMS = {
   async decision(data, form) {
     const r = analysis().byId.get(form.dataset.id);
     recordDecision(r, { [Session.role]: data.value, memo: data.memo.trim() });
-    await change(["decisions"], `검토 결과 저장: ${subject(r).code || "자산코드 없음"} ${REC[r.recommendation][0]}`, "저장했습니다.");
+    await change(["decisions"], `검토 결과 저장: ${r.asset.code || "자산코드 없음"} ${REC[r.recommendation][0]}`, "저장했습니다.");
     draw(true);
   },
   async register(data, form) {
@@ -218,13 +211,6 @@ const FORMS = {
     await change(["useful_life"], "내용연수 기준 수정", "저장하고 다시 계산했습니다.");
     draw(true);
   },
-  async source(_, form) {
-    const { kind, name, book, headerRow, mapping } = View.import.source, { rows, problems } = readSource(kind, book, headerRow, mapping);
-    DB[kind] = rows;
-    View.import = {};
-    await change([kind], `${SOURCE_TITLE[kind]} 반영: ${comma(rows.length)}건`, `${comma(rows.length)}건을 반영했습니다.${problems.length ? ` 읽지 못한 날짜 ${problems.length}건이 있습니다. (${problems[0]})` : ""}`);
-    go("reconcile");
-  },
   "ai-answer"(data) { View.ai.rows = readAnswer(View.ai.task, View.ai.items.map((i) => i.send), data.answer); draw(); },
   async "ai-apply"(_, form) {
     const { task, items, rows, back } = View.ai, picks = [...form.querySelectorAll("[name=pick]:checked")].map((i) => Number(i.value));
@@ -248,26 +234,17 @@ const FORMS = {
 
 const CHANGES = {
   filter: (input) => input.form.requestSubmit(),
-  "header-row": (input) => { const s = View.import.source; s.headerRow = Number(input.value); s.mapping = guessColumns(s.kind, s.book.rows[s.headerRow]); draw(true); },
-  mapping: (input) => { const { mapping } = View.import.source; if (input.value === "") delete mapping[input.name]; else mapping[input.name] = Number(input.value); draw(true); },
 };
 
 async function readFile(input) {
-  const file = input.files[0], kind = input.dataset.file;
-  if (!file) return;
+  const list = [...input.files], files = [];
+  if (!list.length) return;
   const pause = () => new Promise((r) => setTimeout(r, 50)); // 안내가 먼저 보이게 한다.
   toast("엑셀을 읽는 중입니다…");
   await pause();
-  if (kind === "all") {
-    const files = [], list = [...input.files];
-    for (const f of list) files.push({ name: f.name.normalize("NFC"), buffer: await f.arrayBuffer() });
-    let n = 0;
-    View.import = { plan: await addFiles(View.import?.plan?.files || [], files, (name) => { n += 1; toast(`${n}/${list.length} 검사 중: ${name}`); return pause(); }) };
-  } else {
-    const book = openSheet(await file.arrayBuffer()), headerRow = findHeaderRow(kind, book.rows);
-    if (!book.rows.length) throw new ExcelError("빈 파일입니다.");
-    View.import = { source: { kind, name: file.name, book, headerRow, mapping: guessColumns(kind, book.rows[headerRow]) } };
-  }
+  for (const f of list) files.push({ name: f.name.normalize("NFC"), buffer: await f.arrayBuffer() });
+  let n = 0;
+  View.import = { plan: await addFiles(View.import?.plan?.files || [], files, (name) => { n += 1; toast(`${n}/${list.length} 검사 중: ${name}`); return pause(); }) };
   document.getElementById("toast").replaceChildren();
   draw();
 }

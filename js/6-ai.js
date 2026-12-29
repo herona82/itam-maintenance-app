@@ -104,35 +104,32 @@ function eosProducts() {
 
 const eosRequest = (products) => products.map((p, i) => ({ send: { id: `M${i + 1}`, 제조사: p.manufacturer, 모델명: p.model_name }, keep: p }));
 
-function similarity(a, b) {
-  const pairs = (t) => new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2)));
-  const x = pairs(a), y = pairs(b);
-  if (!x.size || !y.size) return 0;
-  return (2 * [...x].filter((p) => y.has(p)).length) / (x.size + y.size);
-}
-
+// 내역서와 자산내역에 다르게 적힌 모델명을 모은다. 후보는 그 내역서 항목과 이어진 자산의 모델이다.
 function modelRequest(results) {
   const names = new Map();
-  for (const r of results) {
-    if (!r.kind || r.modelKnown) continue;
-    const key = productKey(r.row.manufacturer, r.row.model_name);
-    if (key) names.set(key, r.row);
+  for (const { asset, diffs } of results) {
+    for (const { key, row } of diffs) {
+      const from = key === "model_name" && productKey(row.manufacturer, row.model_name), to = productKey(asset.manufacturer, asset.model_name);
+      if (!from || !to) continue;
+      if (!names.has(from)) names.set(from, { row, near: new Map() });
+      const { near } = names.get(from), p = near.get(to) || { key: to, manufacturer: asset.manufacturer, model_name: asset.model_name, count: 0 };
+      p.count += 1;
+      near.set(to, p);
+    }
   }
-  const known = eosProducts();
-  return [...names].slice(0, AI_TASKS.model.limit).map(([key, row], i) => {
-    const near = known.map((p) => ({ p, s: Math.max(similarity(key, p.key), similarity(compact(row.model_name), compact(p.model_name))) }))
-      .filter((c) => c.s > 0.15).sort((a, b) => b.s - a.s).slice(0, 8).map((c) => c.p);
+  return [...names].slice(0, AI_TASKS.model.limit).map(([key, { row, near }], i) => {
+    const list = [...near.values()].sort((a, b) => b.count - a.count).slice(0, 8);
     return {
-      send: { id: `M${i + 1}`, 제조사: row.manufacturer, 모델명: row.model_name, candidates: near.map((p, n) => ({ id: `C${n + 1}`, 제조사: p.manufacturer, 모델명: p.model_name })) },
-      keep: { key, row, near },
+      send: { id: `M${i + 1}`, 제조사: row.manufacturer, 모델명: row.model_name, candidates: list.map((p, n) => ({ id: `C${n + 1}`, 제조사: p.manufacturer, 모델명: p.model_name })) },
+      keep: { key, row, near: list },
     };
-  }).filter((item) => item.send.candidates.length);
+  });
 }
 
 // 계약명, 위치, 시리얼번호, 부서, 이름, 금액은 넣지 않는다.
 function reviewRequest(results) {
   const lifecycle = new Map(DB.lifecycle.map((l) => [l.product, l]));
-  return results.filter((r) => r.asset).slice(0, AI_TASKS.review.limit).map((r, i) => ({
+  return results.slice(0, AI_TASKS.review.limit).map((r, i) => ({
     send: {
       id: `M${i + 1}`, 제조사: r.asset.manufacturer, 모델명: r.asset.model_name, 추천: REC[r.recommendation][0], 사유: r.reasons.map((x) => REASON[x.code]),
       무상보증종료일: r.asset.maintenance_end || null, EOSL: lifecycle.get(productKey(r.asset.manufacturer, r.asset.model_name))?.eosl_on || null, 내용연수종료일: usefulLifeOf(r.asset)?.end || null,
