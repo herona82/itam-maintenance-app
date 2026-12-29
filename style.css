@@ -93,6 +93,7 @@ input, select { font: inherit; color: inherit; }
 .inline select { width: 220px; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 18px; }
 .upload { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; padding: 20px; border-radius: 8px; background: var(--panel); }
+.upload + .table-wrap { margin-top: 16px; }
 
 .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; }
 .counts div { padding: 14px 18px; }

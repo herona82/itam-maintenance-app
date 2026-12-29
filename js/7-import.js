@@ -1,4 +1,4 @@
-// 엑셀 불러오기: 파일 고르기 → 검사 → 저장 → 저장 확인. 검사에서는 자료를 바꾸지 않는다.
+// 엑셀 불러오기: 파일 고르기(여러 번 나눠도 됨) → 검사 → 버튼을 누르면 저장하고 GitHub에 올림 → 저장 확인. 버튼을 누르기 전에는 자료를 바꾸지 않는다.
 "use strict";
 
 const LEVEL = { ok: ["정상", "go"], warn: ["확인", "wait"], bad: ["오류", "hot"] };
@@ -17,35 +17,52 @@ function kindOf(book) {
   return has("관리번호", "자산번호", "보수정비구분") ? "basis" : "";
 }
 
-// files: [{ name, buffer }]. 읽지 못한 파일은 오류로 남기고 나머지도 끝까지 검사한다.
-async function inspectFiles(files, progress = () => {}) {
-  const plan = { assets: null, basis: null, contracts: [], files: [] };
-  for (const { name, buffer } of files) {
-    await progress(name);
-    let kind = "";
-    try {
-      const book = openBook(buffer);
-      kind = kindOf(book);
-      if (!kind) throw new ExcelError("어떤 자료인지 알 수 없습니다. 제목 줄을 확인하세요. 운영현황은 아래 칸에서 따로 올립니다.");
-      if (kind !== "contract" && plan[kind]) throw new ExcelError(`${FILE_KIND[kind]} 파일을 두 개 골랐습니다. 하나만 고르세요.`);
-      if (kind === "assets") plan.assets = { name, parsed: readAssets(book) };
-      else if (kind === "basis") plan.basis = { name, ...readBasis(book) };
-      else {
-        const read = readContract(book, name);
-        if (plan.contracts.some((c) => c.contract === read.contract)) throw new ExcelError(`${read.contract} 파일을 두 개 골랐습니다. 하나만 고르세요.`);
-        plan.contracts.push(read);
-      }
-      const count = kind === "assets" ? plan.assets.parsed.assets.length : kind === "basis" ? plan.basis.rows.length : plan.contracts.at(-1).items.length;
-      plan.files.push({ name, kind, count, title: kind === "contract" ? plan.contracts.at(-1).contract : FILE_KIND[kind] });
-    } catch (error) {
-      if (!(error instanceof ExcelError)) throw error;
-      plan.files.push({ name, kind, error: error.message, title: FILE_KIND[kind] || "알 수 없음" });
-    }
+// 파일 하나를 읽는다. key가 같으면 같은 자료다. 읽지 못하면 오류를 적어 둔다.
+function readOne(name, buffer) {
+  let kind = "";
+  try {
+    const book = openBook(buffer);
+    kind = kindOf(book);
+    if (!kind) throw new ExcelError("어떤 자료인지 알 수 없습니다. 제목 줄을 확인하세요. 운영현황은 아래 칸에서 따로 올립니다.");
+    if (kind === "assets") { const parsed = readAssets(book); return { name, kind, key: kind, title: FILE_KIND[kind], count: parsed.assets.length, data: { name, parsed } }; }
+    if (kind === "basis") { const read = readBasis(book); return { name, kind, key: kind, title: FILE_KIND[kind], count: read.rows.length, data: { name, ...read } }; }
+    const read = readContract(book, name);
+    return { name, kind, key: read.contract, title: read.contract, count: read.items.length, data: read };
+  } catch (error) {
+    if (!(error instanceof ExcelError)) throw error;
+    return { name, kind, key: "", title: FILE_KIND[kind] || "알 수 없음", error: error.message };
   }
-  plan.checks = [...fileChecks(plan), ...linkChecks(plan)];
+}
+
+// 새로 고른 파일을 이미 고른 파일에 더한다. 같은 자료나 같은 이름은 새 파일로 바꾼다.
+// 한 번에 같은 자료를 두 개 고르면 어느 쪽이 맞는지 모르므로 오류로 둔다.
+async function addFiles(old, picked, progress = () => {}) {
+  const added = [];
+  for (const { name, buffer } of picked) {
+    await progress(name);
+    const file = readOne(name, buffer);
+    if (file.key && added.some((f) => f.key === file.key)) added.push({ ...file, key: "", error: `${file.title} 파일을 두 개 골랐습니다. 하나만 남기세요.` });
+    else added.push(file);
+  }
+  return makePlan([...old.filter((f) => !added.some((a) => a.name === f.name || (a.key && a.key === f.key))), ...added]);
+}
+const inspectFiles = (picked, progress) => addFiles([], picked, progress);
+
+function makePlan(files) {
+  const good = (kind) => files.filter((f) => !f.error && f.kind === kind).map((f) => f.data);
+  const plan = { files, assets: good("assets")[0] || null, basis: good("basis")[0] || null, contracts: good("contract") };
+  plan.checks = files.length ? [...fileChecks(plan), ...linkChecks(plan)] : [];
   plan.blocked = plan.checks.some((c) => c.level === "bad");
   return plan;
 }
+
+// 세 자료가 모두 있어야 올린다. 예전에 저장한 자료가 있으면 준비된 것으로 본다.
+const partsOf = (plan) => [
+  { kind: "assets", title: FILE_KIND.assets, files: plan?.assets ? 1 : 0, count: plan?.assets?.parsed.assets.length, saved: DB.assets.length },
+  { kind: "basis", title: FILE_KIND.basis, files: plan?.basis ? 1 : 0, count: plan?.basis?.rows.length, saved: DB.basis.length },
+  { kind: "contract", title: FILE_KIND.contract, files: plan?.contracts.length || 0, count: plan?.contracts.reduce((n, c) => n + c.items.length, 0), saved: DB.contract_items.length },
+];
+const missingParts = (plan) => partsOf(plan).filter((p) => !p.files && !p.saved).map((p) => p.title);
 
 const wonText = (n) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
@@ -117,7 +134,8 @@ function linkChecks(plan) {
 // ── 저장 ──
 async function savePlan(plan) {
   if (!isItam()) throw new Error("ITAM관리자만 저장할 수 있습니다.");
-  if (plan.blocked) throw new Error("오류를 고친 뒤 저장하세요.");
+  if (plan.blocked) throw new Error("오류를 고친 뒤 올리세요.");
+  if (missingParts(plan).length) throw new Error(`${missingParts(plan).join(", ")}을(를) 더 고르세요.`);
   await syncQuietly(); // 다른 기기에서 바꾼 자료를 먼저 받아 그 위에 저장한다.
   const names = [], before = {}, keep = (...tables) => { for (const t of tables) { before[t] = DB[t]; names.push(t); } };
   const done = [];
@@ -159,32 +177,38 @@ async function verifySaved(names) {
 function importScreen(view) {
   if (!isItam()) return empty("ITAM관리자만 쓸 수 있습니다.");
   if (view.source) return sourcePreview(view.source);
-  if (view.plan) return planScreen(view.plan);
   if (view.saved) return savedScreen(view.saved);
-  const now = [["IT자산내역", DB.assets.length, "54개 항목이 모두 있어야 합니다."], ["통합보수정비 기준파일", DB.basis.length, "관리번호와 자산번호를 잇습니다. 새로 올리면 전체를 바꿉니다."],
-    ["통합보수정비 내역서", DB.contract_items.length, `파일 이름은 '2026년_통신장비.xlsx'처럼 계약년도와 계약명이어야 합니다. 같은 계약만 바꿉니다.${contractNames().length ? ` 지금: ${contractNames().join(", ")}` : ""}`]];
-  return h`<h1>엑셀 불러오기</h1><p class="lead">자산내역, 기준파일, 내역서를 <strong>한 번에 모두</strong> 고르세요. 바뀐 파일만 골라도 됩니다.</p>
-  <div class="upload"><label><strong>파일 고르기</strong><br><span class="quiet">종류는 앱이 알아서 구분합니다. 검사 결과를 본 뒤 저장하고, 엑셀 원본은 어디에도 올리지 않습니다.</span><br><input type="file" accept=".xls,.xlsx" multiple data-file="all"></label></div>
-  ${table(["자료", "저장된 건수", "알아둘 점"], now.map(([title, n, text]) => h`<tr><th scope="row">${title}</th><td class="num">${comma(n)}</td><td>${text}</td></tr>`))}
+  const { plan } = view, missing = missingParts(plan);
+  const note = { assets: "54개 항목이 모두 있어야 합니다.", basis: "관리번호와 자산번호를 잇습니다. 새로 올리면 전체를 바꿉니다.", contract: `파일 이름은 '2026년_통신장비.xlsx'처럼 계약년도와 계약명이어야 합니다. 같은 계약만 바꿉니다.${contractNames().length ? ` 저장된 계약: ${contractNames().join(", ")}` : ""}` };
+  const state = (p) => (p.files ? h`${chip("준비됨", "go")} ${p.kind === "contract" && `파일 ${p.files}개, `}${comma(p.count)}건` : p.saved ? h`${chip("저장된 자료 사용")} ${comma(p.saved)}건` : chip("파일 필요", "wait"));
+  return h`<h1>엑셀 불러오기</h1><p class="lead">파일을 고르면 검사만 합니다. 세 자료가 준비된 뒤 아래 버튼을 눌러야 ${isConnected() ? "GitHub에 올립니다" : "저장합니다"}.</p>
+  <h2>1. 파일 고르기</h2>
+  <div class="upload"><label><strong>${plan ? "파일 더 고르기" : "파일 고르기"}</strong><br><span class="quiet">한 번에 골라도 되고 나눠서 골라도 됩니다. 종류는 앱이 구분합니다. 엑셀 원본은 올리지 않습니다.</span><br><input type="file" accept=".xls,.xlsx" multiple data-file="all"></label></div>
+  ${table(["자료", "상태", "알아둘 점"], partsOf(plan).map((p) => h`<tr><th scope="row">${p.title}</th><td>${state(p)}</td><td>${note[p.kind]}</td></tr>`))}
+  <h2>2. ${isConnected() ? "GitHub에 올리기" : "저장하기"}</h2>${uploadBox(plan, missing)}
+  ${plan && planDetails(plan)}
   <h2>IT자산운영현황</h2><p>양식이 정해져 있지 않아 따로 올리고 제목을 연결합니다. 지금 ${comma(DB.operations.length)}건이 있습니다.</p><div class="upload"><label><strong>운영현황 고르기</strong><br><input type="file" accept=".xls,.xlsx" data-file="operations"></label></div>`;
 }
 
-function planScreen({ files, checks, summary, blocked }) {
-  const count = (level) => checks.filter((c) => c.level === level).length;
+function uploadBox(plan, missing) {
+  const warn = plan?.checks.filter((c) => c.level === "warn").length, ready = plan && !plan.blocked && !missing.length;
+  const text = !plan ? "파일을 먼저 고르세요." : plan.blocked ? "오류가 있어 올릴 수 없습니다. 아래에서 오류가 난 파일을 빼거나 고쳐서 다시 고르세요." : missing.length ? `더 골라야 할 자료: ${missing.join(", ")}` : warn ? `올릴 수 있습니다. 먼저 아래의 확인 항목 ${warn}개를 살펴보세요.` : "검사를 모두 통과했습니다.";
+  return h`<p>${text}</p>${!isConnected() && h`<p class="message warning">GitHub에 연결하지 않아 이 기기에만 저장합니다. <a href="#/settings">GitHub에 연결하기</a></p>`}
+  <div class="actions"><button class="button primary" data-do="save-plan"${!ready && new Safe(" disabled")}>${isConnected() ? "GitHub에 올리기" : "이 기기에 저장하기"}</button>${plan && h`<button class="button" data-do="cancel-import">고른 파일 모두 빼기</button>`}</div>`;
+}
+
+function planDetails({ files, checks, summary }) {
   const order = ["bad", "warn", "ok"].flatMap((level) => checks.filter((c) => c.level === level)); // 볼 것부터 위에 둔다.
-  return h`<h1>검사 결과</h1><p class="lead">아직 저장하지 않았습니다. 확인할 것을 보고 저장하세요.</p>
-  <dl class="counts">${Object.keys(LEVEL).map((k) => h`<div><dt>${LEVEL[k][0]}</dt><dd>${count(k)}</dd></div>`)}</dl>
-  ${blocked && h`<p class="message warning"><strong>오류가 있어 저장할 수 없습니다.</strong> 아래 오류를 고친 뒤 파일을 다시 고르세요.</p>`}
-  <div class="actions">${!blocked && h`<button class="button primary" data-do="save-plan">확인했습니다, 저장하기</button>`}<button class="button" data-do="cancel-import">${blocked ? "파일 다시 고르기" : "취소"}</button></div>
-  <h2>검사 항목</h2>${table(["결과", "검사", "내용"], order.map((c) => h`<tr><td>${chip(...LEVEL[c.level])}</td><th scope="row">${c.name}</th><td>${c.text}${c.details.length > 0 && h`<details${c.level === "bad" && new Safe(" open")}><summary>자세히 (${comma(c.details.length)})</summary><div><ul>${c.details.slice(0, 200).map((d) => h`<li>${d}</li>`)}</ul>${c.details.length > 200 && "처음 200건만 보입니다."}</div></details>`}</td></tr>`))}
-  <h2>파일</h2>${table(["파일", "자료", "건수"], files.map((f) => h`<tr><td>${f.name}</td><td>${f.title}</td><td class="${f.error ? "" : "num"}">${f.error ? chip(...LEVEL.bad) : comma(f.count)}</td></tr>`))}
-  ${summary && h`<h2>저장하면 이렇게 됩니다</h2>${summaryTable(summary)}`}`;
+  return h`<h2>고른 파일</h2>${table(["파일", "자료", "건수", ""], files.map((f, i) => h`<tr><td>${f.name}</td><td>${f.title}</td><td class="${f.error ? "" : "num"}">${f.error ? chip(...LEVEL.bad) : comma(f.count)}</td><td><button class="button" data-do="drop-file" data-n="${i}" aria-label="${f.name} 빼기">빼기</button></td></tr>`))}
+  <h2>검사 결과</h2><p>${Object.keys(LEVEL).map((k) => h`${LEVEL[k][0]} <strong>${checks.filter((c) => c.level === k).length}</strong>&emsp;`)}</p>
+  ${table(["결과", "검사", "내용"], order.map((c) => h`<tr><td>${chip(...LEVEL[c.level])}</td><th scope="row">${c.name}</th><td>${c.text}${c.details.length > 0 && h`<details${c.level === "bad" && new Safe(" open")}><summary>자세히 (${comma(c.details.length)})</summary><div><ul>${c.details.slice(0, 200).map((d) => h`<li>${d}</li>`)}</ul>${c.details.length > 200 && "처음 200건만 보입니다."}</div></details>`}</td></tr>`))}
+  ${summary && h`<h2>올리면 이렇게 됩니다</h2>${summaryTable(summary)}`}`;
 }
 
 function savedScreen(rows) {
   const waiting = !isConnected() || rows.some((r) => Session.files[r.name]?.dirty);
-  return h`<h1>저장했습니다</h1><p class="lead">저장한 파일을 다시 열어 내용이 같은지 확인했습니다.</p>
-  ${waiting ? h`<p class="message warning">아직 GitHub에 올리지 못해 다른 기기에서는 볼 수 없습니다. ${isConnected() ? `${Session.note} 위쪽의 동기화를 누르세요.` : "설정에서 GitHub에 연결하세요."}</p>` : ""}
+  return h`<h1>${waiting ? "이 기기에 저장했습니다" : "GitHub에 올렸습니다"}</h1><p class="lead">저장한 파일을 다시 열어 내용이 같은지 확인했습니다.</p>
+  ${waiting ? h`<p class="message warning">아직 GitHub에 올리지 못해 다른 기기에서는 볼 수 없습니다. ${isConnected() ? `${Session.note || ""} 위쪽의 동기화를 누르세요.` : "설정에서 GitHub에 연결하세요."}</p>` : ""}
   ${table(["저장한 자료", "건수", "이 기기", "GitHub"], rows.map(({ name, count }) => h`<tr><th scope="row">${TABLES[name].title}<br><span class="quiet">${tablePath(name)}</span></th><td class="num">${comma(count)}</td><td>${chip("확인함", "go")}</td><td>${isConnected() && !Session.files[name]?.dirty ? chip("올림", "go") : chip("대기", "wait")}</td></tr>`))}
   <div class="actions"><a class="button primary" href="#/contracts">통합보수정비 계약 보기</a><a class="button" href="#/checks">계약 확인 필요 보기</a><button class="button" data-do="cancel-import">더 불러오기</button></div>`;
 }

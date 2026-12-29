@@ -141,11 +141,13 @@ const ACTIONS = {
     draw(true);
   },
   async "save-plan"(_, button) {
-    button.textContent = "저장하고 확인하는 중입니다…";
+    button.textContent = isConnected() ? "GitHub에 올리는 중입니다…" : "저장하는 중입니다…";
     const saved = await savePlan(View.import.plan);
     View.import = { saved };
     draw();
   },
+  "drop-file": ({ n }) => { const files = View.import.plan.files.filter((_, i) => i !== Number(n)); View.import = files.length ? { plan: makePlan(files) } : {}; draw(true); },
+  "cancel-import"() { View.import = {}; draw(); },
 };
 
 const FORMS = {
@@ -260,7 +262,7 @@ async function readFile(input) {
     const files = [], list = [...input.files];
     for (const f of list) files.push({ name: f.name.normalize("NFC"), buffer: await f.arrayBuffer() });
     let n = 0;
-    View.import = { plan: await inspectFiles(files, (name) => { n += 1; toast(`${n}/${list.length} 검사 중: ${name}`); return pause(); }) };
+    View.import = { plan: await addFiles(View.import?.plan?.files || [], files, (name) => { n += 1; toast(`${n}/${list.length} 검사 중: ${name}`); return pause(); }) };
   } else {
     const book = openSheet(await file.arrayBuffer()), headerRow = findHeaderRow(kind, book.rows);
     if (!book.rows.length) throw new ExcelError("빈 파일입니다.");
