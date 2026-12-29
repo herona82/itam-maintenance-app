@@ -215,7 +215,7 @@ async function unlock(password) {
 // 다른 기기에서 만든 자료를 이 기기로 가져온다.
 async function joinStore(repo, token, password) {
   const keyFile = await remoteKeyFile({ repo, token });
-  if (!keyFile) throw new GitHubError("이 저장소에는 아직 포탈 자료가 없습니다. 자료를 가진 기기에서 먼저 연결하세요.");
+  if (!keyFile) throw new GitHubError("이 저장소에는 아직 자료가 없습니다. 자료가 있는 PC 앱의 설정에서 GitHub에 먼저 연결하세요.");
   const { role, keys } = await openKeyFile(keyFile, password);
   await localClear();
   await localSet("keys", keyFile);

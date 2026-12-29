@@ -152,3 +152,6 @@ textarea { color: inherit; }
 form[data-form="life"] td { padding: 8px; }
 form[data-form="life"] input { width: 100%; min-width: 72px; }
 form[data-form="life"] button { white-space: nowrap; }
+.connect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+details li { margin: 6px 0; }
+main .start { margin: 0 0 18px; padding: 0; }

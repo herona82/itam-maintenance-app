@@ -17,7 +17,7 @@ const empty = (text) => h`<p class="notice">${text}</p>`;
 
 const MENU = [
   ["업무", [["home", "홈"], ["reconcile", "대사·추천"], ["assets", "자산 현황"]]],
-  ["기준 자료", [["eos", "EOS/EOSL"], ["life", "내용연수"], ["import", "자료 올리기", "itam"]]],
+  ["기준 자료", [["eos", "EOS/EOSL"], ["life", "내용연수"], ["import", "엑셀 불러오기", "itam"]]],
   ["관리", [["history", "작업 이력"], ["settings", "설정"]]],
 ];
 
@@ -62,16 +62,16 @@ function startScreen(hasKeys) {
 
 function frame(route, body) {
   const dirty = Session.demo ? 0 : dirtyTables().length;
-  const state = Session.demo ? "가상 자료 (저장 안 됨)" : !isConnected() ? "이 기기에만 저장" : dirty ? "GitHub에 올리지 않은 변경 있음" : Session.note ? "GitHub 연결 안 됨" : "GitHub와 같음";
+  const state = Session.demo ? "가상 자료 (저장 안 됨)" : !isConnected() ? "GitHub 연결 필요" : dirty ? "GitHub에 올리지 않은 변경 있음" : Session.note ? "GitHub 연결 안 됨" : "GitHub와 같음";
   return h`<header class="top"><a class="brand" href="#/home">IT자산 통합보수정비</a><div class="who"><span class="state">${state}</span>${isConnected() && !Session.demo && h`<button class="button" data-do="sync">동기화</button>`}<span>${ROLE[Session.role]}</span><button class="button" data-do="lock">로그아웃</button></div></header>
   <div class="body"><nav class="menu" aria-label="주 메뉴">${MENU.map(([group, items]) => h`<p class="group">${group}</p>${items.filter((i) => !i[2] || i[2] === Session.role).map(([key, title]) => h`<a href="#/${key}"${key === route && new Safe(' aria-current="page"')}>${title}</a>`)}`)}</nav>
-  <main>${Session.note && h`<p class="message warning">${Session.note} 이 기기에는 저장돼 있습니다.</p>`}${body}</main></div>`;
+  <main>${!Session.demo && !isConnected() && route !== "settings" && h`<div class="message warning connect"><span><strong>자료가 이 기기에만 있습니다.</strong> GitHub에 연결해야 다른 PC와 아이패드에서 볼 수 있습니다.</span><a class="button primary" href="#/settings">GitHub에 연결하기</a></div>`}${Session.note && h`<p class="message warning">${Session.note} 이 기기에는 저장돼 있습니다.</p>`}${body}</main></div>`;
 }
 
 // ── 홈 ──
 function homeScreen() {
   if (!DB.assets.length) {
-    return h`<h1>자료를 먼저 올리세요</h1><p class="lead">자산 엑셀을 올리면 조회와 추천을 바로 쓸 수 있습니다.</p>${isItam() ? h`<a class="button primary" href="#/import">자료 올리기</a>` : empty("ITAM관리자가 자료를 올리면 보입니다.")}`;
+    return h`<h1>자산 엑셀을 먼저 불러오세요</h1><p class="lead">불러오면 조회와 추천을 바로 쓸 수 있습니다.</p>${isItam() ? h`<a class="button primary" href="#/import">엑셀 불러오기</a>` : empty("ITAM관리자가 엑셀을 불러오면 보입니다.")}`;
   }
   const { counts } = analysis();
   const done = eosProducts(), known = new Set(DB.lifecycle.map((l) => l.product)), covered = done.filter((p) => known.has(p.key)).length;
@@ -93,7 +93,7 @@ function homeScreen() {
 function missingSources() {
   const lacking = ["operations", "contracts"].filter((k) => !DB[k].length);
   if (!lacking.length) return "";
-  return h`<p class="message warning">${lacking.map((k) => SOURCE_TITLE[k]).join("과 ")}이 없어 ${lacking.includes("contracts") ? "자산내역의 '유상' 표시를 계약으로 보고 " : ""}비교했습니다. 올리면 더 정확해집니다.</p>`;
+  return h`<p class="message warning">${lacking.map((k) => SOURCE_TITLE[k]).join("과 ")}이 없어 ${lacking.includes("contracts") ? "자산내역의 '유상' 표시를 계약으로 보고 " : ""}비교했습니다. 불러오면 더 정확해집니다.</p>`;
 }
 
 // ── 대사·추천 ──
@@ -197,7 +197,7 @@ function assetScreen(code) {
   const money = DB.amounts.find((x) => x.code === code), result = analysis().byId.get(code);
   const list = (fields, row, format = (v) => v) => h`<dl class="values">${fields.map(([k, label]) => h`<div><dt>${label}</dt><dd>${row[k] === "" || row[k] == null ? "-" : format(row[k])}</dd></div>`)}</dl>`;
   return h`<p><a href="#/assets">← 자산 현황</a></p><h1>${a.name || a.code}</h1><p class="lead">${a.code} · ${a.manufacturer} ${a.model_name}</p>
-  ${a.missing && h`<p class="message warning">최근에 올린 엑셀에는 없는 자산입니다.</p>`}${a.issues && h`<div class="message warning"><strong>확인 필요</strong><ul>${a.issues.split("\n").map((i) => h`<li>${i}</li>`)}</ul></div>`}
+  ${a.missing && h`<p class="message warning">최근에 불러온 엑셀에는 없는 자산입니다.</p>`}${a.issues && h`<div class="message warning"><strong>확인 필요</strong><ul>${a.issues.split("\n").map((i) => h`<li>${i}</li>`)}</ul></div>`}
   ${result && h`<h2>대사 결과</h2><p>${chip(...REC[result.recommendation])} ${result.reasons.map((x) => x.text).join(" ")} <button class="link" data-do="open-result" data-id="${code}">자세히</button></p>`}
   ${[...groups].map(([title, fields]) => h`<h2>${title}</h2>${list(fields, a)}`)}${money && h`<h2>금액</h2>${list(MONEY_FIELDS, money, (v) => comma(v))}`}`;
 }
@@ -241,13 +241,13 @@ function lifeScreen() {
   ${uncovered.size > 0 && h`<h2>기준이 없는 분류</h2><p>사용 중이지만 연수가 없어 판단하지 못한 자산입니다.</p>${table(["분류", "자산"], [...uncovered].sort((a, b) => b[1] - a[1]).map(([k, n]) => h`<tr><td>${k}</td><td>${comma(n)}건</td></tr>`))}`}`;
 }
 
-// ── 자료 올리기 ──
+// ── 엑셀 불러오기 ──
 function importScreen(view) {
   if (!isItam()) return empty("ITAM관리자만 쓸 수 있습니다.");
   if (view.assets) return assetPreview(view.assets);
   if (view.source) return sourcePreview(view.source);
   const box = (kind, title, text, count) => h`<h2>${title}</h2><div class="upload"><label><strong>${comma(count)}건</strong><br><span class="quiet">${text}</span><br><input type="file" accept=".xls,.xlsx" data-file="${kind}"></label></div>`;
-  return h`<h1>자료 올리기</h1><p class="lead">엑셀은 이 기기 안에서만 읽습니다. 달라진 내용을 먼저 보여 주고, 확인한 뒤 반영합니다.</p>
+  return h`<h1>엑셀 불러오기</h1><p class="lead">달라진 내용을 먼저 보여 주고, 확인한 뒤 반영합니다. 엑셀 원본은 어디에도 올리지 않습니다.</p>
   ${box("assets", "IT자산내역", "전체 자산 엑셀. 54개 항목이 모두 있어야 합니다.", DB.assets.length)}
   ${box("operations", "IT자산운영현황", "양식이 달라도 됩니다. 첫 번째 시트를 읽고 제목을 연결합니다.", DB.operations.length)}
   ${box("contracts", "통합보수정비계약목록", "양식이 달라도 됩니다. 연결하지 않은 항목(금액 등)은 저장하지 않습니다.", DB.contracts.length)}`;
@@ -305,6 +305,7 @@ const historyScreen = () => h`<h1>작업 이력</h1><p class="lead">누가 어�
 function settingsScreen() {
   if (Session.demo) return h`<h1>설정</h1>${empty("가상 자료를 보는 중입니다. 로그아웃하면 처음 화면에서 실제 자료를 만들거나 연결할 수 있습니다.")}`;
   return h`<h1>설정</h1><h2>GitHub 연결</h2>${isConnected() ? h`<p>${Session.config.repo}에 연결됐습니다.${Session.syncedAt && ` 마지막 동기화 ${Session.syncedAt.toLocaleTimeString("ko-KR")}`}</p>` : h`<p>연결하면 다른 PC와 아이패드에서 같은 자료를 봅니다. 자료는 이 기기에서 암호화한 뒤 올립니다.</p>`}
-  <form class="stack start" data-form="connect"><label>비공개 저장소<input name="repo" required value="${Session.config.repo || ""}" placeholder="계정/저장소" autocapitalize="off" autocorrect="off" spellcheck="false"></label><label>토큰<input name="token" type="password" required autocomplete="off"><small>이 저장소 하나에 Contents 읽기·쓰기만 허용한 토큰</small></label><button class="button primary">${isConnected() ? "다시 연결" : "연결하고 올리기"}</button></form>
+  <form class="stack start" data-form="connect"><label>비공개 저장소<input name="repo" required value="${Session.config.repo || ""}" placeholder="계정/저장소" autocapitalize="off" autocorrect="off" spellcheck="false"></label><label>토큰<input name="token" type="password" required autocomplete="off"><small>기기마다 하나씩 만듭니다. 만드는 방법은 아래에 있습니다.</small></label><button class="button primary">${isConnected() ? "다시 연결" : "연결하고 올리기"}</button></form>
+  <details${!isConnected() && new Safe(" open")}><summary>토큰 만드는 방법</summary><div><ol><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub의 토큰 만들기 화면</a>을 엽니다.</li><li>Token name에 기기 이름(예: PC)을 적고, Expiration은 90일 이내로 정합니다.</li><li>Repository access에서 <strong>Only select repositories</strong>를 고르고 비공개 저장소만 선택합니다.</li><li>Permissions에 <strong>Contents</strong>를 추가하고 <strong>Read and write</strong>로 바꿉니다.</li><li>Generate token을 누르고, 나온 토큰을 바로 복사해 위의 토큰 칸에 붙여넣습니다. 토큰은 이때 한 번만 보입니다.</li></ol></div></details>
   <h2>이 기기</h2><p>이 기기에 저장한 자료와 토큰을 지웁니다. GitHub의 자료는 남습니다.${!isConnected() && " 아직 GitHub에 연결하지 않아 지우면 되살릴 수 없습니다."}</p><button class="button" data-do="forget">이 기기의 자료 지우기</button>`;
 }
