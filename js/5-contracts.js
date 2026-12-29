@@ -4,10 +4,11 @@
 const monthOf = (iso) => iso.slice(0, 7);
 const LINK_STATE = { active: ["계약 중", "go"], planned: ["시작 예정", "wait"], closed: ["해지·종료", ""] };
 const LINK_CHECK = {
-  no_asset: "자산번호 없음", not_in_itam: "자산내역에 없는 자산번호", unreadable: "자산번호를 읽을 수 없음", no_basis: "기준파일에 없는 관리번호", ended: "기준파일만 종료",
+  not_in_itam: "자산내역에 없는 자산번호", unreadable: "자산번호를 읽을 수 없음", no_basis: "기준파일에 없는 관리번호", ended: "기준파일만 종료",
 };
-// 자산번호 칸에 번호 대신 '고객 자산', '임대장비'처럼 적었으면 그 말을 구분으로 쓴다.
+// 자산번호 칸에 번호 대신 '고객 자산', '임대장비'처럼 적었으면 그 말을, 비어 있으면 '자산번호 없음'을 ITAM 이외 자산의 구분으로 쓴다.
 function externalOf(text) {
+  if (!text) return "자산번호 없음";
   const word = text.replace(/\s/g, "").replace(/^고객사/, "고객");
   return /(자산|장비|임대)$/.test(word) ? word : "";
 }
@@ -54,9 +55,8 @@ function linkContracts(known, now, items = DB.contract_items, basis = DB.basis) 
   const links = items.map((item) => {
     const row = byNumber.get(item.number), text = row?.asset_no || "", all = assetCodes(text, known), codes = all.filter((c) => known.has(c));
     const closed = closedReason(item, row?.status, now), checks = [];
-    const external = all.length ? "" : externalOf(text);
+    const external = !row || all.length ? "" : externalOf(text);
     if (!row) checks.push("no_basis");
-    else if (!text) checks.push("no_asset");
     else if (!all.length && !external) checks.push("unreadable");
     if (codes.length < all.length) checks.push("not_in_itam");
     if (row?.status === "종료") checks.push("ended");
@@ -226,8 +226,8 @@ function contractsScreen(view) {
   }))}<p class="quiet">ITAM 자산은 자산 수, 나머지는 내역서의 줄 수입니다.${costs && " 금액은 내역서의 월별 금액을 더한 값입니다."}</p><h2>계약 내역</h2>`;
   return linkScreen("contracts", view, "내역서의 관리번호를 기준파일로 자산과 이었습니다. 자산 엑셀의 '유상' 표시는 쓰지 않습니다.", top);
 }
-const externalScreen = (view) => linkScreen("external", view, "내역서에는 있지만 회사 자산이 아니어서 자산 현황에 없는 항목입니다.");
-const checksScreen = (view) => linkScreen("checks", view, "계약에는 들어 있지만 자산과 잇지 못했거나 두 파일의 내용이 다른 항목입니다. 기준파일을 고쳐 다시 올리면 사라집니다.");
+const externalScreen = (view) => linkScreen("external", view, "내역서에는 있지만 ITAM 자산이 아닌 항목입니다. 고객·임대 자산과 기준파일에 자산번호가 없는 항목입니다.");
+const checksScreen = (view) => linkScreen("checks", view, "계약에는 들어 있지만 자산번호를 찾을 수 없거나 두 파일의 내용이 다른 항목입니다. 기준파일을 고쳐 다시 올리면 사라집니다.");
 
 function assetContracts(code) {
   const links = analysis().contracts.byAsset.get(code) || [], month = monthOf(analysis().now), costs = isItam() && new Map(DB.contract_costs.map((c) => [costKey(c), c]));
