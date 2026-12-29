@@ -1,9 +1,9 @@
 // 자산내역, 기준파일, 내역서의 대사와 편입·해지·변경 추천. 정해진 규칙이라 같은 자료면 항상 같은 결과가 나온다.
 "use strict";
 
-const SOON_DAYS = 90, EOSL_DAYS = 365;
+const SOON_DAYS = 90, EOSL_DAYS = 365, LONG_DAYS = 365;
 const REC = {
-  ADD: ["편입", "go"], REMOVE: ["해지", "hot"], CHANGE: ["변경", "wait"], CHECK: ["확인 필요", "wait"], KEEP: ["유지", ""], NONE: ["대상 아님", ""],
+  ADD: ["편입", "go"], REMOVE: ["해지", "hot"], CHANGE: ["변경", "wait"], CHECK: ["확인 필요", "wait"], LONG: ["장기 미계약", ""], KEEP: ["유지", ""], NONE: ["대상 아님", ""],
 };
 const REASON = {
   warranty_soon: "무상보증 90일 이내 종료", warranty_recent: "무상보증 종료(1년 이내)", warranty_old: "무상보증 종료(1년 넘음)",
@@ -95,9 +95,10 @@ function judge(asset, contracts, context) {
       else { because("no_date", `보수유지종료일이 없습니다. (보수유지현황: ${asset.maintenance_status || "빈 값"})`); result = "CHECK"; }
     } else if (end > addDays(now, SOON_DAYS)) { because("warranty_live", `무상보증이 ${end}까지 남았습니다.`); result = "NONE"; }
     else {
-      const code = end >= now ? "warranty_soon" : end >= addDays(now, -365) ? "warranty_recent" : "warranty_old";
+      const code = end >= now ? "warranty_soon" : end >= addDays(now, -LONG_DAYS) ? "warranty_recent" : "warranty_old";
       because(code, `사용 중인데 무상보증이 ${end}에 ${end >= now ? "끝납니다" : "끝났습니다"}. 계약에는 없습니다.`);
-      result = "ADD";
+      // 보증이 끝난 지 오래됐고 계약한 적도 없으면 편입과 섞지 않고 따로 모은다.
+      result = code === "warranty_old" && !contracts.length ? "LONG" : "ADD";
     }
     if (eoslPast && result !== "NONE") because("eosl_past", `제조사 기술지원이 ${eol.eosl_on}에 끝났습니다. 편입보다 교체를 먼저 검토하세요.`);
   }

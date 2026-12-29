@@ -96,7 +96,7 @@ const ACTIONS = {
     const rows = filteredResults(View.reconcile);
     saveExcel(`대사_${REC[View.reconcile.rec][0]}`, ["추천", "자산코드", "자산명", "제조사", "모델명", "관리부서", "근거", "교체 검토", "다른 값", "현업 의견", "ITAM 결정", "메모", "AI 의견"], rows.map((r) => {
       const s = r.asset, d = decisionOf(r) || {}, name = (role) => DECISIONS[role].find((x) => x[0] === (d[role] || ""))[1];
-      return [REC[r.recommendation][0], s.code, s.name, s.manufacturer, s.model_name, s.managing_department, r.reasons.map((x) => x.text).join(" "), r.replace ? "예" : "", r.diffs.map((x) => `${x.source} ${x.label}: ${x.asset} / ${x.other}`).join("; "), name("biz"), name("itam"), d.memo || "", d.opinion || ""];
+      return [REC[r.recommendation][0], s.code, s.name, s.manufacturer, s.model_name, s.managing_department, r.reasons.map((x) => x.text).join(" "), r.replace ? "예" : "", r.diffs.map((x) => `${x.row.number} ${x.label}: 자산내역 ${s[x.key]} / 내역서 ${x.row[x.key]}`).join("; "), name("biz"), name("itam"), d.memo || "", d.opinion || ""];
     }));
   },
   "export-assets": () => {

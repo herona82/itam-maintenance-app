@@ -89,7 +89,7 @@ let cached = null;
 function analysis() {
   if (cached) return cached;
   cached = reconcile();
-  cached.counts = { ADD: 0, REMOVE: 0, CHANGE: 0, CHECK: 0, KEEP: 0, NONE: 0 };
+  cached.counts = { ADD: 0, REMOVE: 0, CHANGE: 0, CHECK: 0, LONG: 0, KEEP: 0, NONE: 0 };
   for (const r of cached.results) cached.counts[r.recommendation] += 1;
   cached.byId = new Map(cached.results.map((r) => [r.id, r]));
   return cached;
@@ -117,6 +117,7 @@ function reconcileScreen(view) {
   const rows = filteredResults(view), nav = pager(view, rows.length, 30), unmatched = isItam() ? modelRequest(results).length : 0;
   return h`<h1>대사·추천 ${chip("규칙 + LLM", "ai")}</h1><p class="lead">판정은 정해진 규칙으로 계산합니다. 기준일 ${now}</p>${needFiles()}
   <div class="tabs">${Object.keys(REC).map((k) => h`<button data-do="rec" data-rec="${k}" aria-pressed="${k === view.rec}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
+  ${view.rec === "LONG" && h`<p class="message">사용 중이지만 무상보증이 끝난 지 1년이 넘었고 이번 내역서에 없는 자산입니다. 편입할 자산이 있으면 자산을 눌러 검토 결과에 남기세요.</p>`}
   <form class="filters" data-form="filter"><label>검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델"></label>
   <label>사유<select name="reason" data-change="filter">${options([["", "전체"], ...[...reasons].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${REASON[k]} (${comma(n)})`])], view.reason || "")}</select></label>
   <label>관리부서<select name="dept" data-change="filter">${options([["", "전체"], ...[...depts].filter(Boolean).sort().map((d) => [d, d])], view.dept || "")}</select></label>
@@ -268,6 +269,7 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["장기 미계약 분리", "무상보증이 끝난 지 1년이 넘었고 계약에 없는 자산을 편입 추천에서 빼고 따로 모읍니다."],
   ["운영현황을 기준파일로 통합", "운영현황 파일을 따로 올리지 않습니다. 대사는 자산내역, 기준파일, 내역서로 합니다."],
   ["엑셀을 모두 고른 뒤 GitHub에 올리기", "자산내역, 기준파일, 내역서를 나눠서 골라도 됩니다. 연결과 금액 합계를 검사하고, 세 자료가 준비된 뒤 버튼을 눌러야 올립니다."],
   ["통합보수정비 계약", "기준파일과 계약별 내역서로 자산의 계약 여부를 확인하고, ITAM 이외 자산과 확인할 항목을 따로 보여 줍니다."],
