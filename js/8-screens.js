@@ -243,31 +243,7 @@ function lifeScreen() {
   ${uncovered.size > 0 && h`<h2>기준이 없는 분류</h2><p>사용 중이지만 연수가 없어 판단하지 못한 자산입니다.</p>${table(["분류", "자산"], [...uncovered].sort((a, b) => b[1] - a[1]).map(([k, n]) => h`<tr><td>${k}</td><td>${comma(n)}건</td></tr>`))}`}`;
 }
 
-// ── 엑셀 불러오기 ──
-function importScreen(view) {
-  if (!isItam()) return empty("ITAM관리자만 쓸 수 있습니다.");
-  if (view.assets) return assetPreview(view.assets);
-  if (view.source) return sourcePreview(view.source);
-  if (view.contracts) return contractPreview(view.contracts);
-  const box = (kind, title, text, count, multiple) => h`<h2>${title}</h2><div class="upload"><label><strong>${comma(count)}건</strong><br><span class="quiet">${text}</span><br><input type="file" accept=".xls,.xlsx" data-file="${kind}"${multiple && new Safe(" multiple")}></label></div>`;
-  return h`<h1>엑셀 불러오기</h1><p class="lead">달라진 내용을 먼저 보여 주고, 확인한 뒤 반영합니다. 엑셀 원본은 어디에도 올리지 않습니다.</p>
-  ${box("assets", "IT자산내역", "전체 자산 엑셀. 54개 항목이 모두 있어야 합니다.", DB.assets.length)}
-  ${box("basis", "통합보수정비 기준파일", "관리번호와 자산번호를 잇는 파일입니다. 내역서보다 먼저 올리세요.", DB.basis.length)}
-  ${box("contracts", "통합보수정비 내역서", "계약별 파일을 한 번에 여러 개 고를 수 있습니다. 파일 이름은 '2026년_통신장비.xlsx'처럼 계약년도와 계약명이어야 합니다.", DB.contract_items.length, true)}
-  ${box("operations", "IT자산운영현황", "양식이 달라도 됩니다. 첫 번째 시트를 읽고 제목을 연결합니다.", DB.operations.length)}`;
-}
-
-function assetPreview({ name, parsed, compared }) {
-  const sample = (rows) => table(["자산", "모델", "관리부서"], rows.slice(0, 10).map((a) => h`<tr><td>${a.name}<br><span class="quiet">${a.code}</span></td><td>${a.model_name}</td><td>${a.managing_department}</td></tr>`));
-  return h`<h1>반영할 내용 확인</h1><p class="lead">${name}</p>
-  <dl class="counts"><div><dt>신규</dt><dd>${comma(compared.created.length)}</dd></div><div><dt>변경</dt><dd>${comma(compared.changed.length)}</dd></div><div><dt>같음</dt><dd>${comma(compared.same)}</dd></div><div><dt>엑셀에 없음</dt><dd>${comma(compared.gone.length)}</dd></div><div><dt>확인 필요</dt><dd>${comma(parsed.assets.filter((a) => a.issues).length)}</dd></div><div><dt>오류</dt><dd>${comma(parsed.errors.length)}</dd></div></dl>
-  ${compared.gone.length > 0 && h`<p class="message warning">엑셀에 없는 자산은 지우지 않고 표시만 합니다.</p>`}
-  <div class="actions"><button class="button primary" data-do="apply-assets">확인했습니다, 반영하기</button><button class="button" data-do="cancel-import">취소</button></div>
-  ${parsed.errors.length > 0 && h`<h2>오류</h2><ul>${parsed.errors.slice(0, 100).map((e) => h`<li>${e}</li>`)}</ul>`}
-  ${compared.changed.length > 0 && h`<h2>변경 예시</h2>${table(["자산", "바뀌는 값"], compared.changed.slice(0, 20).map(([a, diff]) => h`<tr><td>${a.name}<br><span class="quiet">${a.code}</span></td><td>${diff.map(([label, x, y]) => h`${label}: ${x || "(빈 값)"} → <strong>${y || "(빈 값)"}</strong><br>`)}</td></tr>`))}`}
-  ${compared.gone.length > 0 && h`<h2>엑셀에 없는 자산 예시</h2>${sample(compared.gone)}`}${compared.created.length > 0 && h`<h2>신규 예시</h2>${sample(compared.created)}`}`;
-}
-
+// ── 운영현황의 제목 연결 ──
 function sourcePreview({ kind, name, book, headerRow, mapping }) {
   const header = book.rows[headerRow] || [], samples = book.rows.slice(headerRow + 1).filter((r) => r.some((c) => c != null)).slice(0, 3);
   const choices = [["", "연결 안 함"], ...header.map((t, i) => [String(i), toText(t) || `(${i + 1}번째 열)`])];
@@ -315,6 +291,7 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["엑셀 한 번에 검사하고 저장", "여러 파일을 함께 고르면 종류를 구분하고 연결과 금액 합계까지 검사한 뒤 저장합니다."],
   ["통합보수정비 계약", "기준파일과 계약별 내역서로 자산의 계약 여부를 확인하고, ITAM 이외 자산과 확인할 항목을 따로 보여 줍니다."],
   ["비밀번호 변경", "ITAM관리자가 설정에서 두 역할의 비밀번호를 바꿉니다."],
   ["해지 대상, 추가 대상", "현업이 EOS와 내용연수, 무상 종료일로 대상을 보고 엑셀로 저장합니다."],

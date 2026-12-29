@@ -140,27 +140,11 @@ const ACTIONS = {
     await change(["contract_items", "contract_costs"], `통합보수정비 내역서 뺌: ${name}`, "뺐습니다.");
     draw(true);
   },
-  async "apply-basis"() {
-    DB.basis = View.import.contracts.basis.rows;
-    View.import = {};
-    await change(["basis"], `통합보수정비 기준파일 반영: ${comma(DB.basis.length)}건`, "기준파일을 반영했습니다.");
-    go(DB.contract_items.length ? "contracts" : "import");
-  },
-  async "apply-contracts"() {
-    const { files } = View.import.contracts, next = applyContracts(files);
-    DB.contract_items = next.items;
-    DB.contract_costs = next.costs;
-    View.import = {};
-    await change(["contract_items", "contract_costs"], `통합보수정비 내역서 반영: ${files.map((f) => `${f.contract} ${comma(f.items.length)}건`).join(", ")}`, "내역서를 반영했습니다.");
-    go("contracts");
-  },
-  "cancel-import": () => { View.import = {}; draw(); },
-  async "apply-assets"() {
-    const { parsed, compared } = View.import.assets;
-    applyAssets(parsed, compared);
-    View.import = {};
-    await change(["assets", "amounts"], `IT자산내역 반영: 신규 ${comma(compared.created.length)}, 변경 ${comma(compared.changed.length)}, 엑셀에 없음 ${comma(compared.gone.length)}`, "자산을 반영했습니다.");
-    go("home");
+  async "save-plan"(_, button) {
+    button.textContent = "저장하고 확인하는 중입니다…";
+    const saved = await savePlan(View.import.plan);
+    View.import = { saved };
+    draw();
   },
 };
 
@@ -269,21 +253,16 @@ const CHANGES = {
 async function readFile(input) {
   const file = input.files[0], kind = input.dataset.file;
   if (!file) return;
+  const pause = () => new Promise((r) => setTimeout(r, 50)); // 안내가 먼저 보이게 한다.
   toast("엑셀을 읽는 중입니다…");
-  const files = [...input.files], buffer = await file.arrayBuffer();
-  await new Promise((r) => setTimeout(r, 50)); // 안내가 먼저 보이게 한다.
-  if (kind === "assets") {
-    const parsed = readAssets(buffer);
-    View.import = { assets: { name: file.name, parsed, compared: compareAssets(parsed) } };
-  } else if (kind === "basis") {
-    View.import = { contracts: { basis: { ...readBasis(buffer), fileName: file.name } } };
-  } else if (kind === "contracts") {
-    const read = [];
-    for (const f of files) read.push(readContract(await f.arrayBuffer(), f.name));
-    if (new Set(read.map((r) => r.contract)).size < read.length) throw new ExcelError("같은 계약의 파일을 두 개 골랐습니다. 하나만 고르세요.");
-    View.import = { contracts: { files: read } };
+  await pause();
+  if (kind === "all") {
+    const files = [], list = [...input.files];
+    for (const f of list) files.push({ name: f.name.normalize("NFC"), buffer: await f.arrayBuffer() });
+    let n = 0;
+    View.import = { plan: await inspectFiles(files, (name) => { n += 1; toast(`${n}/${list.length} 검사 중: ${name}`); return pause(); }) };
   } else {
-    const book = openSheet(buffer), headerRow = findHeaderRow(kind, book.rows);
+    const book = openSheet(await file.arrayBuffer()), headerRow = findHeaderRow(kind, book.rows);
     if (!book.rows.length) throw new ExcelError("빈 파일입니다.");
     View.import = { source: { kind, name: file.name, book, headerRow, mapping: guessColumns(kind, book.rows[headerRow]) } };
   }

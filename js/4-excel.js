@@ -43,19 +43,21 @@ function toNumber(raw) {
   return Number.isFinite(value) ? [value, null] : ["", `숫자로 읽을 수 없는 값 '${text.slice(0, 30)}'`];
 }
 
+// 이미 연 엑셀을 넣으면 그대로 돌려준다. 같은 파일을 두 번 읽지 않게 한다.
 function openBook(buffer) {
+  if (buffer.sheets) return buffer;
   let book;
   try {
     book = XLSX.read(buffer, { dense: true, cellFormula: false, cellHTML: false, cellText: false });
   } catch {
     throw new ExcelError("엑셀 파일을 열 수 없습니다. 암호가 걸려 있거나 손상된 파일인지 확인하세요.");
   }
-  return { book, date1904: Boolean(book.Workbook?.WBProps?.date1904), get sheets() { return book.SheetNames.map((name) => ({ name, rows: sheetRows(book, name) })); } };
+  const sheets = book.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: null, blankrows: true }) }));
+  return { sheets, date1904: Boolean(book.Workbook?.WBProps?.date1904) };
 }
-const sheetRows = (book, name) => XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: true, defval: null, blankrows: true });
 function openSheet(buffer) {
-  const { book, date1904 } = openBook(buffer), sheet = book.SheetNames[0];
-  return { rows: sheetRows(book, sheet), sheet, sheets: book.SheetNames.length, date1904 };
+  const { sheets, date1904 } = openBook(buffer);
+  return { rows: sheets[0].rows, sheet: sheets[0].name, sheets: sheets.length, date1904 };
 }
 
 // ── IT자산내역: 정해진 54개 항목 ──

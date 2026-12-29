@@ -119,7 +119,7 @@ function readContract(buffer, fileName) {
   const months = header.map((t, i) => [monthHeader(t), i]).filter(([m]) => m).sort((a, b) => a[0].localeCompare(b[0]));
   if (!months.length) throw new ExcelError(`'${fileName}'에서 월별 금액(예: 26년 05월) 제목을 찾지 못했습니다.`);
   const noteAt = header.findIndex((t) => t.startsWith("비고"));
-  let total = false;
+  let total = false, totals = null; // totals: 합계 줄의 월별 금액. 읽은 금액과 맞춰 본다.
   rows.forEach((cells, index) => {
     const line = first + index, cell = cellOf(header, cells), number = cell("관리번호").replace(/\s/g, "");
     if (number.startsWith("합계")) total = true;
@@ -132,7 +132,7 @@ function readContract(buffer, fileName) {
     if (!NUMBER.test(number)) {
       // 할인처럼 기간과 금액은 있는데 관리번호가 없는 줄은 계약 합계에만 넣어 내역서 합계와 맞춘다. 기간도 없으면 합계 줄이다.
       const has = amounts.some((v) => v !== 0);
-      if (has && !cell("보수정비시작일자")) total = true;
+      if (has && !cell("보수정비시작일자")) { total = true; totals ||= amounts; }
       if (!total && has) costs.push(cost);
       if (!total && (number || has || cell("모델명"))) problems.push(`${line}행: 관리번호가 없어 목록에서 뺐습니다. (${number.slice(0, 20) || "빈 값"})${has ? ` 금액 ${costTotal(cost).toLocaleString("ko-KR")}원은 계약 합계에만 넣었습니다.` : ""}`);
       return;
@@ -159,7 +159,7 @@ function readContract(buffer, fileName) {
   for (const item of items) if (below.has(item.number)) item.below = "Y";
   const seen = new Set();
   for (const { number, line } of items) { if (seen.has(number)) problems.push(`${line}행: 관리번호 ${number}가 두 번 있습니다.`); seen.add(number); }
-  return { contract, fileName, sheet, items, costs, problems };
+  return { contract, fileName, sheet, items, costs, totals, problems };
 }
 
 const monthAfter = (month, n) => { const [y, m] = month.split("-").map(Number), at = y * 12 + m - 1 + n; return `${Math.floor(at / 12)}-${pad((at % 12) + 1)}`; };
@@ -239,14 +239,3 @@ function assetContracts(code) {
 }
 
 const summaryTable = (rows) => table(["계약", "내역", "계약 중", "시작 예정", "해지·종료", "ITAM 자산 연결", "ITAM 이외", "확인 필요"], rows.map(([name, s, was]) => h`<tr><th scope="row">${name}${was != null && h`<br><span class="quiet">지금 ${comma(was)}건</span>`}</th>${[s.rows, s.active, s.planned, s.closed, s.linked, s.external, s.checks].map((n) => h`<td class="num">${comma(n)}</td>`)}</tr>`));
-
-function contractPreview({ files, basis }) {
-  const next = files ? applyContracts(files).items : DB.contract_items, { index, now } = analysis(), { links } = linkContracts(index.code, now, next, basis?.rows || DB.basis);
-  const names = [...new Set((files || next).map((x) => x.contract))].sort(), problems = files ? files.flatMap((f) => f.problems.map((p) => `${f.contract} ${p}`)) : [];
-  return h`<h1>반영할 내용 확인</h1><p class="lead">${files ? files.map((f) => `${f.fileName} (시트 '${f.sheet}')`).join(", ") : `${basis.fileName} · 시트 ${basis.sheets.join(", ")} · 관리번호 ${comma(basis.rows.length)}건`}</p>
-  ${names.length ? summaryTable(names.map((name) => [name, summarize(links.filter((l) => l.item.contract === name)), files && DB.contract_items.filter((i) => i.contract === name).length])) : h`<p>내역서를 올리면 이 기준파일로 자산과 잇습니다.</p>`}
-  ${files && !DB.basis.length && h`<p class="message warning">기준파일이 없어 아직 자산과 잇지 못합니다. 기준파일도 올리세요.</p>`}
-  ${files && h`<p>같은 이름의 계약은 새 파일로 바꾸고, 다른 계약은 그대로 둡니다. 금액은 ITAM관리자만 볼 수 있게 따로 저장합니다.</p>`}
-  <div class="actions"><button class="button primary" data-do="${files ? "apply-contracts" : "apply-basis"}">확인했습니다, 반영하기</button><button class="button" data-do="cancel-import">취소</button></div>
-  ${problems.length > 0 && h`<h2>살펴볼 줄 ${comma(problems.length)}건</h2><ul>${problems.slice(0, 100).map((p) => h`<li>${p}</li>`)}</ul>`}`;
-}
