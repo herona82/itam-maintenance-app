@@ -7,12 +7,27 @@ const REC = {
 };
 const REASON = {
   warranty_soon: "무상보증 90일 이내 종료", warranty_recent: "무상보증 종료(1년 이내)", warranty_old: "무상보증 종료(1년 넘음)",
-  paid_missing: "자산 엑셀만 유상", contract_ended: "계약 기간이 끝남", cancelled: "계약에서 해지됨", planned: "계약 시작 예정", retired: "불용", idle: "유휴",
+  paid_unlinked: "유상, 번호 없는 계약과 모델 비슷", paid_past: "유상 기간 지남", paid_missing: "유상인데 내역서에 없음", contract_ended: "계약 기간이 끝남", cancelled: "계약에서 해지됨", planned: "계약 시작 예정", retired: "불용", idle: "유휴",
   eosl_past: "EOSL 지남", eosl_soon: "EOSL 1년 이내", life_past: "내용연수 지남",
   conflict: "자산 상태를 알 수 없음", duplicate: "계약이 겹침", double_pay: "무상보증 기간에 계약됨", no_date: "보증 종료일 없음",
-  odd_date: "날짜 확인 필요", different: "자료끼리 값이 다름", matched: "자료가 서로 일치",
+  no_service: "보수유지 '없음'으로 적힘", forever: "보증이 100년 가까이 남음", odd_date: "날짜가 이상함", different: "자료끼리 값이 다름", matched: "자료가 서로 일치",
   warranty_live: "무상보증 남음", ended: "이미 해지됨",
 };
+
+// 확인 필요의 원인마다 무엇을 하면 풀리는지. [할 일, 고칠 곳]
+const FIX = {
+  no_service: ["보수정비 없이 쓰는 자산이 맞는지 확인", "자산내역"],
+  no_date: ["보수유지현황과 보수유지종료일 채우기", "자산내역"],
+  forever: ["제조사가 평생 보증하는 제품인지 확인", "자산내역"],
+  odd_date: ["보수유지 시작일과 종료일 고치기", "자산내역"],
+  paid_unlinked: ["같은 장비인지 보고 기준파일에 자산번호 적기", "기준파일"],
+  paid_past: ["재계약했는지 확인하고 보수유지현황 고치기", "자산내역"],
+  paid_missing: ["어느 계약에 들어 있는지 확인", "내역서 또는 자산내역"],
+  double_pay: ["무상 기간에 계약한 이유 확인", "계약"],
+  duplicate: ["한 계약에만 남기기", "계약"],
+  conflict: ["자산상태 고치기", "자산내역"],
+};
+const causeOf = (r) => r.reasons.find((x) => FIX[x.code])?.code;
 
 const compact = (text) => String(text ?? "").normalize("NFKC").toUpperCase().replace(/[\s_\-./(),]/g, "");
 // 'CISCO / ISR4321'과 'Cisco / isr 4321'을 같은 모델로 본다. 모델명이 없으면 빈 값이다.
@@ -56,6 +71,15 @@ function differences(asset, rows, index) {
   return found;
 }
 
+// 자산내역에는 유상인데 내역서에서 찾지 못한 이유를 나눈다.
+function paidReason(asset, { now, unlinked }) {
+  const name = compact(asset.model_name), end = asset.maintenance_end;
+  const same = name.length >= 6 && unlinked.find((l) => l.name.includes(name) || name.includes(l.name));
+  if (same) return ["paid_unlinked", `유상으로 적혀 있고, 자산번호가 없는 계약 항목에 비슷한 모델이 있습니다: ${same.item.contract} ${same.item.number} ${same.item.model_name}`];
+  if (end && end < now) return ["paid_past", `유상으로 적혀 있지만 보수유지 기간이 ${end}에 끝났고 내역서에 없습니다.`];
+  return ["paid_missing", `유상으로 적혀 있지만 내역서에 없습니다. (보수유지종료일: ${end || "빈 값"})`];
+}
+
 // 자산 한 건을 판단한다. 근거를 모두 모은 뒤 하나로 추천한다.
 function judge(asset, contracts, context) {
   const { now, hasContracts, index } = context;
@@ -88,10 +112,12 @@ function judge(asset, contracts, context) {
     if (own !== "running") { because(own === "retired" ? "retired" : "idle", own === "retired" ? "불용 자산입니다." : "유휴 자산입니다."); result = "NONE"; }
     else if (asset.maintenance_status === "해지") { because("ended", "보수유지가 이미 해지됐습니다."); result = "NONE"; }
     else if (cancelled) result = "NONE";
-    else if (hasContracts && asset.maintenance_status === "유상") { because("paid_missing", "자산 엑셀에는 유상으로 적혀 있지만 계약 내역서에 없습니다."); result = past.length ? "ADD" : "CHECK"; }
+    else if (hasContracts && asset.maintenance_status === "유상") { because(...paidReason(asset, context)); result = past.length ? "ADD" : "CHECK"; }
+    else if (end >= "2101" && !(asset.maintenance_start > end)) { because("forever", `무상보증 종료일이 ${end}로 적혀 있습니다.`); result = "CHECK"; }
     else if (odd) { because("odd_date", `보수유지 기간(${asset.maintenance_start || "?"} ~ ${end})이 이상해 판단할 수 없습니다.`); result = "CHECK"; }
     else if (!end) {
       if (contracts.length) result = "ADD";
+      else if (asset.maintenance_status === "없음") { because("no_service", "보수유지현황이 '없음'이고 계약에도 없습니다."); result = "CHECK"; }
       else { because("no_date", `보수유지종료일이 없습니다. (보수유지현황: ${asset.maintenance_status || "빈 값"})`); result = "CHECK"; }
     } else if (end > addDays(now, SOON_DAYS)) { because("warranty_live", `무상보증이 ${end}까지 남았습니다.`); result = "NONE"; }
     else {
@@ -112,7 +138,8 @@ function judge(asset, contracts, context) {
 
 function reconcile(now = today()) {
   const index = buildIndex(), contracts = linkContracts(index.code, now);
-  const context = { now, index, hasContracts: DB.contract_items.length > 0, lifecycle: new Map(DB.lifecycle.map((l) => [l.product, l])) };
+  const context = { now, index, hasContracts: DB.contract_items.length > 0, lifecycle: new Map(DB.lifecycle.map((l) => [l.product, l])),
+    unlinked: contracts.links.filter((l) => l.state !== "closed" && l.external === "자산번호 없음").map((l) => ({ item: l.item, name: compact(l.item.model_name) })).filter((l) => l.name.length >= 6) };
   const results = [];
   for (const asset of DB.assets) {
     const cons = (contracts.byAsset.get(asset.code) || []).map((l) => ({ ...l.item, state: l.state, closed: l.closed, single: l.codes.length === 1 }));

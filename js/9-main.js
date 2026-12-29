@@ -80,6 +80,7 @@ const ACTIONS = {
   },
   sync: () => runSync(),
   page: ({ step }) => { viewOf(location_().name).page += Number(step); draw(); },
+  pick: ({ key, value }) => { View.reconcile = { ...View.reconcile, [key]: value, page: 1 }; draw(true); },
   rec: ({ rec }) => { View.reconcile = { rec }; draw(true); },
   open: ({ to }) => go(to),
   "export-targets": ({ name }) => saveExcel(name === "removal" ? "해지대상" : "추가대상", ["자산코드", "자산명", "제조사", "모델명", "시리얼번호", "관리부서", "관리자", "위치", "취득일", "사유"],
@@ -94,6 +95,15 @@ const ACTIONS = {
   "open-result": ({ id }) => go("result/" + encodeURIComponent(id)),
   "export-rec": () => {
     const rows = filteredResults(View.reconcile);
+    if (View.reconcile.rec === "CHECK") {
+      const { causes, depts } = countCauses(rows), codes = causes.map((c) => c[0]);
+      const fields = ["code", "name", "manufacturer", "model_name", "acquired_on", "maintenance_status", "maintenance_start", "maintenance_end"];
+      return saveExcel("확인요청", ["관리부서", "관리자", "원인", "할 일", "고칠 곳", ...fields.map((k) => LABEL[k]), "근거", "확인 결과", "맞는 값"], rows.map((r) => {
+        const s = r.asset, code = causeOf(r);
+        return [s.managing_department, s.manager, REASON[code], ...FIX[code], ...fields.map((k) => s[k]), r.reasons.map((x) => x.text).join(" "), "", ""];
+      }).sort((a, b) => a[0].localeCompare(b[0]) || a[2].localeCompare(b[2])),
+      [["관리부서", "합계", ...codes.map((c) => REASON[c])], ...depts.map((d) => [d.name, d.total, ...codes.map((c) => d.map.get(c) || 0)]), ["합계", rows.length, ...causes.map((c) => c[1])]]);
+    }
     saveExcel(`대사_${REC[View.reconcile.rec][0]}`, ["추천", "자산코드", "자산명", "제조사", "모델명", "관리부서", "근거", "교체 검토", "다른 값", "현업 의견", "ITAM 결정", "메모", "AI 의견"], rows.map((r) => {
       const s = r.asset, d = decisionOf(r) || {}, name = (role) => DECISIONS[role].find((x) => x[0] === (d[role] || ""))[1];
       return [REC[r.recommendation][0], s.code, s.name, s.manufacturer, s.model_name, s.managing_department, r.reasons.map((x) => x.text).join(" "), r.replace ? "예" : "", r.diffs.map((x) => `${x.row.number} ${x.label}: 자산내역 ${s[x.key]} / 내역서 ${x.row[x.key]}`).join("; "), name("biz"), name("itam"), d.memo || "", d.opinion || ""];

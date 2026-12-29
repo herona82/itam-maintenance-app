@@ -122,11 +122,15 @@ function applyAssets(parsed, compared) {
   DB.amounts = [...parsed.amounts, ...DB.amounts.filter((a) => kept.has(a.code))];
 }
 
-function saveExcel(name, header, rows) {
-  const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-  sheet["!cols"] = header.map((h) => ({ wch: Math.max(12, h.length * 2) }));
+// summary가 있으면 [제목 줄, ...줄]을 앞쪽 '요약' 시트로 넣는다.
+function saveExcel(name, header, rows, summary) {
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, sheet, "목록");
+  for (const [title, lines] of [["요약", summary], ["목록", [header, ...rows]]]) {
+    if (!lines) continue;
+    const sheet = XLSX.utils.aoa_to_sheet(lines);
+    sheet["!cols"] = lines[0].map((h) => ({ wch: Math.max(12, h.length * 2) }));
+    XLSX.utils.book_append_sheet(book, sheet, title);
+  }
   const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   saveFile(`${name}_${today()}.xlsx`, new Blob([XLSX.write(book, { type: "array", bookType: "xlsx" })], { type }));
 }

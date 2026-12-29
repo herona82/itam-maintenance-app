@@ -106,6 +106,28 @@ function filteredResults(view) {
   });
 }
 
+// 확인 필요를 원인별, 부서별로 센다. 표의 이름을 누르면 아래 목록이 걸러진다.
+function countCauses(rows) {
+  const causes = new Map(), depts = new Map();
+  for (const r of rows) {
+    const cause = causeOf(r), dept = r.asset.managing_department || "부서 없음";
+    causes.set(cause, (causes.get(cause) || 0) + 1);
+    if (!depts.has(dept)) depts.set(dept, new Map());
+    depts.get(dept).set(cause, (depts.get(dept).get(cause) || 0) + 1);
+  }
+  const most = (map) => [...map].sort((a, b) => b[1] - a[1]);
+  return { causes: most(causes), depts: [...depts].map(([name, map]) => ({ name, map, total: [...map.values()].reduce((a, b) => a + b, 0), top: most(map)[0] })).sort((a, b) => b.total - a.total) };
+}
+
+function checkPart(view, rows) {
+  const { causes } = countCauses(view.dept ? rows.filter((r) => r.asset.managing_department === view.dept) : rows), { depts } = countCauses(rows);
+  const pick = (key, value, text) => h`<button class="link" data-do="pick" data-key="${key}" data-value="${value}">${text}</button>`;
+  return h`<h2>무엇을 하면 풀리나${view.dept && `: ${view.dept}`}</h2>
+  ${table(["원인", "건수", "할 일", "고칠 곳"], causes.map(([code, n]) => h`<tr><td>${pick("reason", code, REASON[code])}</td><td>${comma(n)}</td><td>${FIX[code][0]}</td><td class="nowrap">${FIX[code][1]}</td></tr>`))}
+  ${fold(`부서별 건수 (${depts.length}개 부서)`, table(["관리부서", "건수", "가장 많은 원인"], depts.map((d) => h`<tr><td>${d.name === "부서 없음" ? d.name : pick("dept", d.name, d.name)}</td><td>${comma(d.total)}</td><td>${REASON[d.top[0]]} (${comma(d.top[1])})</td></tr>`)))}
+  <h2>자산 목록</h2>`;
+}
+
 const DECISIONS = { biz: [["", "의견 없음"], ["agree", "동의"], ["hold", "보류"]], itam: [["", "미정"], ["confirm", "확정"], ["reject", "제외"]] };
 const decisionOf = (r) => DB.decisions.find((d) => d.id === r.id && d.recommendation === r.recommendation);
 
@@ -117,12 +139,12 @@ function reconcileScreen(view) {
   const rows = filteredResults(view), nav = pager(view, rows.length, 30), unmatched = isItam() ? modelRequest(results).length : 0;
   return h`<h1>대사·추천 ${chip("규칙 + LLM", "ai")}</h1><p class="lead">판정은 정해진 규칙으로 계산합니다. 기준일 ${now}</p>${needFiles()}
   <div class="tabs">${Object.keys(REC).map((k) => h`<button data-do="rec" data-rec="${k}" aria-pressed="${k === view.rec}"><strong>${comma(counts[k])}</strong>${REC[k][0]}</button>`)}</div>
-  ${view.rec === "LONG" && h`<p class="message">사용 중이지만 무상보증이 끝난 지 1년이 넘었고 이번 내역서에 없는 자산입니다. 편입할 자산이 있으면 자산을 눌러 검토 결과에 남기세요.</p>`}
+  ${view.rec === "LONG" && h`<p class="message">사용 중이지만 무상보증이 끝난 지 1년이 넘었고 이번 내역서에 없는 자산입니다. 편입할 자산이 있으면 자산을 눌러 검토 결과에 남기세요.</p>`}${view.rec === "CHECK" && inRec.length > 0 && checkPart(view, inRec)}
   <form class="filters" data-form="filter"><label>검색<input type="search" name="q" value="${view.q || ""}" placeholder="자산코드, 이름, 모델"></label>
   <label>사유<select name="reason" data-change="filter">${options([["", "전체"], ...[...reasons].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${REASON[k]} (${comma(n)})`])], view.reason || "")}</select></label>
   <label>관리부서<select name="dept" data-change="filter">${options([["", "전체"], ...[...depts].filter(Boolean).sort().map((d) => [d, d])], view.dept || "")}</select></label>
   <div class="actions"><button class="button">찾기</button></div></form>
-  <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-rec"${!rows.length && new Safe(" disabled")}>엑셀로 저장</button>
+  <div class="toolbar"><strong>${comma(rows.length)}건</strong><button class="button" data-do="export-rec"${!rows.length && new Safe(" disabled")}>${view.rec === "CHECK" ? "확인 요청 엑셀로 저장" : "엑셀로 저장"}</button>
   ${isItam() && h`<button class="button" data-do="ai-review"${!rows.length && new Safe(" disabled")}>이 쪽을 AI로 검토</button>`}${unmatched > 0 && h`<button class="button" data-do="ai-model">AI로 모델명 짝 찾기 (${unmatched})</button>`}</div>
   ${rows.length ? table(["자산", "모델", "추천 근거", "검토"], pageOf(view, rows, 30).map((r) => {
     const s = r.asset, d = decisionOf(r);
@@ -269,6 +291,7 @@ const passwordForm = () => h`<h2>비밀번호 변경</h2>${isItam() ? h`<p>잊�
 
 const APP_URL = "https://herona82.github.io/itam-maintenance-app/";
 const UPDATES = [
+  ["확인 필요 정리", "확인 필요를 원인과 부서별로 나누고 할 일을 보여 줍니다. 부서에 보낼 확인 요청 엑셀을 저장합니다."],
   ["장기 미계약 분리", "무상보증이 끝난 지 1년이 넘었고 계약에 없는 자산을 편입 추천에서 빼고 따로 모읍니다."],
   ["운영현황을 기준파일로 통합", "운영현황 파일을 따로 올리지 않습니다. 대사는 자산내역, 기준파일, 내역서로 합니다."],
   ["엑셀을 모두 고른 뒤 GitHub에 올리기", "자산내역, 기준파일, 내역서를 나눠서 골라도 됩니다. 연결과 금액 합계를 검사하고, 세 자료가 준비된 뒤 버튼을 눌러야 올립니다."],
