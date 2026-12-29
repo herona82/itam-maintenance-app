@@ -134,7 +134,7 @@ function reconcileScreen(view) {
 function resultScreen(id) {
   const r = analysis().byId.get(id);
   if (!r) return h`<h1>결과를 찾을 수 없습니다</h1><p>자료가 바뀌어 다시 계산됐습니다.</p><a class="button" href="#/reconcile">목록으로</a>`;
-  const s = r.asset, d = decisionOf(r) || {}, [label, tone] = REC[r.recommendation], con = r.contracts.find((c) => c.state !== "closed") || r.contracts[0], base = con && DB.basis.find((b) => b.number === con.number);
+  const s = r.asset, d = decisionOf(r) || {}, [label, tone] = REC[r.recommendation], con = r.diffs[0]?.row || r.contracts.find((c) => c.state !== "closed") || r.contracts[0], base = con && DB.basis.find((b) => b.number === con.number);
   const life = usefulLifeOf(s), eol = DB.lifecycle.find((l) => l.product === productKey(s.manufacturer, s.model_name));
   const compareRow = (title, a, b, c) => h`<tr><th scope="row">${title}</th><td>${a || "-"}</td><td>${b || "-"}</td><td>${c || "-"}</td></tr>`;
   return h`<p><a href="#/reconcile">← 대사·추천 목록</a></p><h1>${s.name || s.model_name || "이름 없음"} ${chip(label, tone)} ${r.replace && chip("교체 검토", "hot")}</h1><p class="lead">${s.code || "자산코드 없음"} · ${s.manufacturer} ${s.model_name}</p>
@@ -144,7 +144,7 @@ function resultScreen(id) {
     compareRow("상태", s.asset_status, base?.status, con && `${con.contract} · ${LINK_STATE[con.state][0]} (${con.start_on || "?"} ~ ${con.end_on || "?"})`),
     compareRow("관리번호", "", base?.number, con?.number), compareRow("시리얼번호", s.serial_number, "", con?.serial_number), compareRow("모델명", s.model_name, "", con?.model_name),
     compareRow("관리부서", s.managing_department, base?.department, ""), compareRow("위치", s.location, "", con?.center)])}
-  ${r.diffs.length > 0 && h`<p class="message warning">다른 값: ${[...new Set(r.diffs.map((x) => x.label))].join(", ")}</p>`}
+  ${r.diffs.length > 0 && h`<p class="message warning"><strong>다른 값</strong><br>${r.diffs.map((x) => h`${x.row.number} ${x.label}: 자산내역 ${s[x.key]} / 내역서 ${x.row[x.key]}<br>`)}</p>`}
   <h2>수명 단계</h2><dl class="values"><div><dt>보수유지</dt><dd>${s.maintenance_status || "-"} · 종료 ${s.maintenance_end || "-"}</dd></div><div><dt>EOS / EOSL</dt><dd>${eol?.eos_on || "-"} / ${eol?.eosl_on || "-"}</dd></div><div><dt>내용연수</dt><dd>${life ? `${life.years}년 · ${life.end}까지` : "기준 없음"}</dd></div><div><dt>취득일</dt><dd>${s.acquired_on || "-"}</dd></div></dl><p><a href="#/asset/${encodeURIComponent(s.code)}">자산 전체 정보 보기</a></p>
   <h2>검토 결과</h2><form class="stack" data-form="decision" data-id="${r.id}"><label>${isItam() ? "ITAM관리자 결정" : "현업 의견"}<select name="value">${options(DECISIONS[Session.role], d[Session.role] || "")}</select></label>
   ${isItam() && d.biz && h`<p>현업 의견: ${DECISIONS.biz.find((x) => x[0] === d.biz)[1]}</p>`}<label>메모<textarea name="memo" rows="2">${d.memo || ""}</textarea></label><button class="button primary">저장</button></form>`;
